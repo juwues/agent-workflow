@@ -7,7 +7,7 @@ Goal: few questions, nothing waits that does not have to.
 ## One-way or two-way
 
 - **One-way**: ask the user. The list is the profile's "Decisions"; the default: a Design round, reversing a recorded design decision, deleting or rewriting user data, an outward-facing or release action, a held merge, low confidence on something expensive to undo.
-- **Two-way**: everything else. Take the recommendation, write it into the issue body's `## Decisions` (`D<k>: chosen · alternatives · why · cost to switch`; screenshots of the alternatives for look choices), post it with `decide.sh record <n> <file>` (the same four points, one line each; label `agent-decided`, never blocks) and continue. A scope change you agree is reasonable is two-way; say so in the record.
+- **Two-way**: everything else. Take the recommendation, post it with `decide.sh record <n> <file>` (the same four points, one line each; label `agent-decided`, never blocks; it numbers above the body's `## Decisions` too, so record first), then write it into the issue body's `## Decisions` under the number it printed (`D<k>: chosen · alternatives · why · cost to switch`; screenshots of the alternatives for look choices) and continue. A scope change you agree is reasonable is two-way; say so in the record.
 
 An interactive run asks the user directly instead (`AskUserQuestion`); an orchestrated worker never prompts locally.
 
