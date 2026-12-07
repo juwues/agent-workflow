@@ -5,7 +5,8 @@
 # --repo: the repo the input names (an issue URL or owner/repo#n). A subagent's worktree is a worktree of the repo the
 # session was started in (Claude Code docs, "Worktrees"), so a session in another repo must not go on: exit 70.
 # Exit: 0 Orca mode (prints nothing, or one warning line each when Orca is older than ORCA_MIN or gh older than GH_MIN
-# of bin/lib.sh: the run goes on), 69 subagent mode: no `orca` on PATH, or --subagents (the user asked for it). The
+# of bin/lib.sh: the run goes on), 69 subagent mode: no `orca` on PATH, the session is not an Orca terminal (neither
+# ORCA_TERMINAL_HANDLE nor ORCA_CLI_COMMAND set: run-create would fail no_active_sender_terminal), or --subagents. The
 # first line on stdout says which and is passed on to the user; with a session repo that can be read, a second line
 # names it (and a third that the repo has no profile yet). 70 the session's repo is not the one --repo names (one line
 # naming both). 64 usage.
@@ -40,6 +41,11 @@ repo_lines() { # the session repo, for subagent mode
   [ -f "$root/.claude/issue-workflow.md" ] || echo "No .claude/issue-workflow.md in $SESSION: /aw-setup creates the profile."
 }
 if [ "$SUB" = 1 ]; then echo "Asked for $MODE"; repo_lines; exit 69; fi
+if command -v orca >/dev/null 2>&1 && [ -z "${ORCA_TERMINAL_HANDLE:-}${ORCA_CLI_COMMAND:-}" ]; then
+  echo "\`orca\` is on PATH but this session is not an Orca terminal (no ORCA_TERMINAL_HANDLE; run-create would fail): $MODE"
+  repo_lines
+  exit 69
+fi
 if command -v orca >/dev/null 2>&1; then
   if [ -f "$LIB" ]; then
     note=$(wf_orca_note) || note=""

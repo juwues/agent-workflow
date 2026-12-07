@@ -58,7 +58,7 @@ Keep scope to the spec; anything extra becomes a note for the PR, not a change. 
 
 Run these and fix what they find:
 
-1. The profile's "Verification" `fast checks` first, early and again before the PR (they take seconds; the full gate may take minutes). Tests and typecheck for the touched code, then everything the profile's "Verification" lists that applies to this change. Test sequences, not single calls (A -> B -> A, failure then refresh, restart mid-state, the host unmounting mid-state). If the profile defines a testing mode, apply it: write and run only the tests and checks it asks for in the current mode.
+1. The profile's "Verification" `fast checks` first, early and again before the PR (they take seconds; the full gate may take minutes). Tests and typecheck for the touched code, then everything the profile's "Verification" lists that applies to this change. Test sequences, not single calls (A -> B -> A, failure then refresh, restart mid-state, the host unmounting mid-state). A check, lint rule or validator you add or tighten runs once over the whole repo, and every finding of that class is fixed in this PR (or listed in one `inbox` issue), never one class per PR. If the profile defines a testing mode, apply it: write and run only the tests and checks it asks for in the current mode.
    If the profile has an "Evals" section and the change touches what it measures: run its measure command before and after and put both results in the PR body (its regression rule says when it counts as worse).
 2. **UI only:**
    - Screenshots per the profile's "Screenshots" (all widths), saved under the scratchpad.

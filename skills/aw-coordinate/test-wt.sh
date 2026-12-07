@@ -27,6 +27,8 @@ eq "main checkout: still on main" "$(git -C "$T/main" branch --show-current)" ma
 
 out=$(wt "$T/main" nope); eq "usage: exit 64" "$?" 64
 out=$(wt "$T/main" init "bad name"); eq "bad branch name: exit 64" "$?" 64
+out=$(wt "$T/main" init feat/7-x --dir); eq "--dir without a path: exit 64" "$?" 64
+out=$(wt "$T/main" init feat/7-x --dir "$T/nowhere"); eq "--dir missing directory: exit 64" "$?" 64
 
 # a new branch: cut from the fetched default branch, not from the stale local one
 git clone -q -b main "$T/origin.git" "$T/other" 2>/dev/null
@@ -38,6 +40,9 @@ eq "new branch: exit 0" "$rc" 0
 has "new branch: names the source" "branch: feat/7-x (new from origin/main)"
 has "new branch: names the worktree" "worktree: $T/wts/a1"
 eq "new branch: checked out" "$(git -C "$T/wts/a1" branch --show-current)" feat/7-x
+agent a1d
+out=$(wt "$T/main" init feat/7-dir --dir "$T/wts/a1d"); eq "--dir from the main checkout: exit 0" "$?" 0
+eq "--dir: the branch is in the named worktree" "$(git -C "$T/wts/a1d" branch --show-current)" feat/7-dir
 eq "new branch: starts at the fetched default branch" "$(git -C "$T/wts/a1" rev-parse HEAD)" "$tip"
 eq "new branch: the harness branch is gone" "$(git -C "$T/main" branch --list worktree-a1)" ""
 eq "new branch: no upstream yet (a push sets it)" "$(git -C "$T/wts/a1" rev-parse --abbrev-ref '@{u}' 2>/dev/null)" ""

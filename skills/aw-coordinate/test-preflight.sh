@@ -22,6 +22,8 @@ has "names the file the skill continues with" "subagent-mode.md"
 eq "without orca: one line (it is passed on to the user)" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1
 n=$((n + 1)); [ -f "$DIR/subagent-mode.md" ] || { fail=$((fail + 1)); echo "FAIL [subagent-mode.md exists]"; }
 
+export ORCA_TERMINAL_HANDLE=term_test # the tests below run as an Orca terminal; the one outside is tested last
+
 # asked for by the user: the same mode with Orca installed
 out=$(PATH="$T/orca" "$BASH_BIN" "$DIR/preflight.sh" --subagents 2>"$T/err"); code=$?
 eq "--subagents with orca on PATH: exit 69" "$code" 69
@@ -85,6 +87,13 @@ eq "subagents with a profile: two lines (mode, session repo)" "$(printf '%s\n' "
 first=$(awk '/^## 0\. Preflight/ {p = 1; next} p && /^1\. / {print; exit}' "$DIR/SKILL.md")
 n=$((n + 1)); case "$first" in *"exit 69"*subagent-mode.md*) ;; *) fail=$((fail + 1)); echo "FAIL [SKILL.md step 1 sends exit 69 to subagent-mode.md]" ;; esac
 n=$((n + 1)); case "$first" in *preflight.sh*) ;; *) fail=$((fail + 1)); echo "FAIL [SKILL.md preflight step 1 runs preflight.sh] got '$(printf '%s' "$first" | cut -c1-80)'" ;; esac
+
+# orca on PATH but not an Orca terminal: subagent mode, one line
+out=$(env -u ORCA_TERMINAL_HANDLE -u ORCA_CLI_COMMAND PATH="$T/orca" "$BASH_BIN" "$DIR/preflight.sh" 2>"$T/err"); code=$?
+eq "orca on PATH, not an Orca terminal: exit 69" "$code" 69
+has "not an Orca terminal: says so" "this session is not an Orca terminal"
+has "not an Orca terminal: names the mode" "subagent mode"
+eq "not an Orca terminal: one line, nothing on stderr" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')/$(cat "$T/err")" "1/"
 
 echo "preflight: $((n - fail))/$n passed"
 [ $fail = 0 ]

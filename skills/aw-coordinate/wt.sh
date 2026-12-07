@@ -3,9 +3,9 @@
 # The harness gives every stage subagent a fresh, isolated worktree (`isolation: worktree`) on a branch of its own
 # naming; this is the subagent's first command.
 #
-#   wt.sh init <branch>
+#   wt.sh init <branch> [--dir <worktree path>]
 #
-# Run inside the subagent's worktree. Where the branch comes from, in this order:
+# Run inside the subagent's worktree (--dir <path>: from there, for a Bash tool whose cwd was reset to the main checkout). Where the branch comes from, in this order:
 #   - it is checked out here already: nothing to do
 #   - another worktree holds it (an earlier stage of the issue): that worktree is removed and the branch taken over,
 #     only when it is clean and everything on the branch is on origin; else exit 3 and nothing is changed
@@ -22,8 +22,9 @@
 # Exit: 0 ok, 1 refused, 3 the branch's other worktree has uncommitted or unpushed work, 64 usage.
 set -uo pipefail
 die() { echo "wt.sh: $*" >&2; exit "${2:-1}"; }
-[ "${1:-}" = init ] && [ -n "${2:-}" ] && [ $# = 2 ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ "${1:-}" = init ] && [ -n "${2:-}" ] && { [ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --dir ] && [ -n "$4" ]; }; } || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 b=$2
+[ $# = 2 ] || cd "$4" 2>/dev/null || { echo "wt.sh: --dir $4: no such directory" >&2; exit 64; }
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) # physical: ../../bin through the skill link (#131)
 git check-ref-format --branch "$b" >/dev/null 2>&1 || die "not a branch name: $b" 64
 

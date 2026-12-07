@@ -21,11 +21,11 @@ HELPER_STOP=; one still dispatched in `worker-list --run <your run>` (rows whose
 SHELLRULE=
 <!-- /phrases -->
 <!-- phrases:subagent -->
-START=You are a Claude Code subagent of the coordinator session, in a git worktree of your own. Your first command: `{{SKILLDIR}}/wt.sh init {{BRANCH}}`, with the Bash tool's `timeout: 600000` (it puts the stage's branch into this worktree and runs the project's one-time worktree setup, which can take minutes; on a non-zero exit change nothing and end with `FAILED #{{N}}: <its message>`). Your final message is your only report: its first line is the result line this brief names, then three sentences (what you did, what you found, what is left). Before it, commit and push the branch: the next stage takes the branch over from `origin`, and the harness may remove this worktree. A skill named here (`/aw-build {{N}}`) is called with the Skill tool; without that tool, read its `SKILL.md` under `~/.claude/skills/` and follow it. Then:{{SP}}
+START=You are a Claude Code subagent of the coordinator session, in a git worktree of your own. Your first command: `{{SKILLDIR}}/wt.sh init {{BRANCH}}`, with the Bash tool's `timeout: 600000` (`--dir <your worktree path>` when its cwd was reset to the main checkout and wt.sh refuses) (it puts the stage's branch into this worktree and runs the project's one-time worktree setup, which can take minutes; on a non-zero exit change nothing and end with `FAILED #{{N}}: <its message>`). Your final message is your only report: its first line is the result line this brief names, then three sentences (what you did, what you found, what is left). Before it, commit and push the branch: the next stage takes the branch over from `origin`, and the harness may remove this worktree. A skill named here (`/aw-build {{N}}`) is called with the Skill tool; without that tool, read its `SKILL.md` under `~/.claude/skills/` and follow it. Then:{{SP}}
 PARK=commit and push your branch and end with a final message starting `PARKED #{{N}} D<k>`
 TURN=Never end while a `run_in_background` job of your own (E2E, server) is still running: wait for it with Monitor. You cannot reach the coordinator mid-run: a question you would have asked is a two-way choice you decide and `record`, or a one-way one that parks. Before your final message stop every background job you started and no longer need (a dev server by its port's PID, `TaskStop` for the rest); your final message is sent once and nothing follows it: if a finished job or any message wakes you afterwards, answer with one line starting `settled`.
 REBASE=Never rebase after the first push (no force-push): merge the default branch in instead.
-FINDINGS=Put longer findings or context into a file in the ledger's directory and name its path in your final message.
+FINDINGS=Put longer findings or context into your final message; an isolated subagent's write into the ledger's directory (a Write or a redirect) is refused.
 BRANCH_STEP=on the branch `{{BRANCH}}` that `wt.sh init` set
 NO_ASK=
 REPORT=final message
@@ -41,7 +41,7 @@ START=You are a helper of the lead of #{{N}}, not of the coordinator. Work only 
 PARK=end with a final message starting `PARKED #{{N}} D<k>`
 TURN=Never end while a `run_in_background` job of your own (E2E, server) is still running: wait for it with Monitor. You cannot reach the lead mid-run: decide and `record` a two-way choice; a one-way one parks. Before your final message stop every background job you started and no longer need (a dev server by its port's PID, `TaskStop` for the rest); your final message is sent once and nothing follows it: if a finished job or any message wakes you afterwards, answer with one line starting `settled`.
 REBASE=Never rebase or force-push.
-FINDINGS=Put longer findings into a file in the ledger's directory and name its path in your final message.
+FINDINGS=Put longer findings into your final message; a write into the ledger's directory is refused for an isolated subagent.
 BRANCH_STEP=
 NO_ASK=
 REPORT=final message
