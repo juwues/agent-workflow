@@ -50,7 +50,7 @@ Draft 2-4 **structurally different** variants, one paragraph each: layout, infor
 
 ## 4. Tech check
 
-One read-only sub-agent (`Explore` or `Plan` type, `model:` the default tier, `bash ~/.claude/agent-workflow/bin/settings.sh get WF_MODEL_DEFAULT`; a dispatched worker that may not spawn sub-agents does it inline, same output) gets the variant paragraphs, the profile's "Risk areas", the project's `CLAUDE.md` and the `.claude/rules/*.md` files whose `paths:` cover the touched area, and returns per variant: build cost S/M/L, the risk areas it touches, conflicts with recorded invariants or design decisions, whether it duplicates an existing Pattern, one line why. It does not write a spec.
+One read-only sub-agent (`Explore` or `Plan` type, `model:` the default tier, `bash ~/.claude/agent-workflow/bin/settings.sh get WF_MODEL_DEFAULT`; a dispatched worker that may not spawn sub-agents does it inline, same output; a worker starts it in the foreground and never polls a background one) gets the variant paragraphs, the profile's "Risk areas", the project's `CLAUDE.md` and the `.claude/rules/*.md` files whose `paths:` cover the touched area, and returns per variant: build cost S/M/L, the risk areas it touches, conflicts with recorded invariants or design decisions, whether it duplicates an existing Pattern, one line why. It does not write a spec.
 
 - Drop variants rated L or touching a risk area in a way that does not pay off, unless the user explicitly asked for them. Keep one line per dropped variant: `considered, dropped: <reason>`.
 - At least two variants survive; otherwise redraft.
@@ -111,7 +111,7 @@ Decide and write the reason in one line:
 
 ## 8. Iterate
 
-Feedback like "header from B, list from C", "B but calmer" is the normal case. Apply it on the same branch (or canvas page), then a new round: screenshots, push, one new round comment (`R<k+1>`). Progress between rounds ("round 2 started") goes to `decide.sh log`, not onto the issue. Feedback that gives a reason ("because…") also goes through the profile's "Design feedback" flow, when it has one: the reason is challenged and proposed as a rule, never written unasked. After 3 rounds without convergence, stop and hand back to the user with what is still open.
+Feedback like "header from B, list from C", "B but calmer" is the normal case. Apply it on the same branch (or canvas page), then a new round: screenshots, push, one new round comment (`R<k+1>`). Each round numbers its questions from `1` and letters its options from `A` again (`decide.sh check` refuses anything else, also a lone question left over from the last round), in the switcher, URL key and image labels too: set them before the screenshots. Progress between rounds ("round 2 started") goes to `decide.sh log`, not onto the issue. Feedback that gives a reason ("because…") also goes through the profile's "Design feedback" flow, when it has one: the reason is challenged and proposed as a rule, never written unasked. After 3 rounds without convergence, stop and hand back to the user with what is still open.
 
 **Flow walk-through before the decision.** When the change moves, removes or rewrites anything by itself (a rule, a trigger, a sync, a rollover), the last round walks the whole flow with the user, not only the screens: the main path, each skip and edge path, absence or night work, what is written to a connection and when, and who or what triggers each change. The user confirms it; only then write `## UX decision` and cut sub-issues. A rule reversed after the build costs a day.
 
