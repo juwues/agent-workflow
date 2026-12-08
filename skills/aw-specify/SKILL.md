@@ -38,7 +38,7 @@ Lanes, triage rule and issue standard: `~/.claude/agent-workflow/reference/issue
 
 ## 2. Tracks
 
-- **Complete** (the build is obvious, only the issue standard is missing; e.g. a title-only issue a coordinator routed here; an open build is never Complete, it takes the tracks below and fills the missing layers on the way): write only the missing layers (Problem & job, Solution, user stories, UACs, Out of scope) per the template, inferred and recorded; skip steps 3-5. An AC on shared code (a layout, component, store field) names every consumer (`rg` them first); an AC touching a decided-term registry or another user-approved record leaves that approval to the user. Then step 6.2.
+- **Complete** (the build is obvious, only the issue standard is missing; e.g. a title-only issue a coordinator routed here; an open build is never Complete, it takes the tracks below and fills the missing layers on the way): write only the missing layers (Problem & job, Solution, user stories, UACs, Out of scope) per the template, inferred and recorded; skip steps 3-5. An AC on shared code (a layout, component, store field) names every consumer (`rg` them first); one that removes or replaces code also reads the tests that pin it, since an invariant often lives only there; an AC touching a decided-term registry or another user-approved record leaves that approval to the user. Then step 6.2.
 - **Non-UI:** skip step 3.
 - **UI with a UX decision:** step 3 only if Design did not already review the current surface (reuse its findings otherwise); carry the decision into the spec.
 - **Light UI** (small change, one obvious layout, no UX decision needed): step 3 runs the profile's "audit" only; an ASCII sketch goes into Layout.
