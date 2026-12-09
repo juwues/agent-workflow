@@ -33,6 +33,7 @@ case "${1:-}" in
 esac
 [ $# -le 1 ] || { echo "usage: sprint-close.sh [--dry-run]" >&2; exit 64; }
 
+export GIT_TERMINAL_PROMPT=0 # an origin that wants credentials fails (the tracker is kept) instead of waiting for a prompt
 PRLIMIT=200
 trackers=$(gh issue list --label sprint --state open --json number,body --limit 100 2>/dev/null) || {
   echo "sprint-close: cannot list the open sprint trackers (gh issue list failed): nothing closed"; exit 1; }
