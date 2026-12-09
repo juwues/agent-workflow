@@ -46,6 +46,12 @@
 #        WF_REQUIRED_CHECKS) a workflow run of the head not completed = "WAIT #<pr>: CI pending: <names>" (exit 2, rerun
 #        prep later); a required name no check reports whose space-separated parts are all reported checks (a space-separated list:
 #        the names are comma-separated) = NOT READY (exit 1), naming the comma form. Prints "ready: gh pr merge <pr> --merge".
+#        These CI checks are one gate that prep polls (#199): every MERGE_PR_CI_POLL_SECS (30) for up to MERGE_PR_CI_WAIT
+#        seconds (1200; 0 = the first WAIT exits at once; WF_NO_WAIT_CI=1: no wait) it runs whole again on the same head,
+#        until it passes (ready), a check fails (NOT READY) or the budget ends (the last WAIT, plus the time waited); a line
+#        when the wait starts and when its reason changes. A PR head other than the one prep saw as the head is a WAIT at
+#        once ("moved"), and the head is read again after its checks: ready only when it is still the same. Prep can thus
+#        outlive a 10 min foreground call: run it as an awaited background command.
 #        Warns when the cwd is inside the PR's worktree (cleanup after the merge removes it).
 #   merge-pr.sh after <pr> "<summary>"
 #        PR must be merged: print its gate row (WF_CHECKS_TSV), wf_after_merge (none defined: fast-forward the main
@@ -838,62 +844,106 @@ case "$cmd" in
     else
       echo "up to date with $bref, nothing to push"
     fi
-    # gh pr checks reads the PR's head: until GitHub reports this commit as the head it shows the old head's checks
-    # (also on a rerun after a WAIT, hence not only after a push)
-    mine=$(git -C "$wt" rev-parse HEAD); i=0
-    until [ "$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null)" = "$mine" ]; do
-      i=$((i + 1))
-      if [ $i -ge "${MERGE_PR_HEAD_POLLS:-15}" ]; then
-        printf 'WAIT #%s: GitHub has not reported the pushed head yet (rerun prep)\n' "$pr"; exit 2
+    # CI gate of the head prep leaves (#199): ci_gate decides once; prep polls it for up to MERGE_PR_CI_WAIT seconds
+    # (default 1200; 0 = the first WAIT reason exits at once) every MERGE_PR_CI_POLL_SECS (default 30), so one prep call
+    # per PR ends ready, NOT READY or, when the budget is spent, WAIT. Each poll runs the whole gate again on the same head.
+    mine=$(git -C "$wt" rev-parse HEAD); head_seen=0
+    # ci_gate: 0 = pass; NOT READY exits 1 itself; 2 = wait, gate_msg holds the WAIT line, gate_final=1 ends the wait at
+    # once, gate_die=1 ends it as die (an unreadable check list stays a hard stop, as before the wait)
+    ci_gate() {
+      gate_msg=""; gate_final=0; gate_die=0
+      local h i=0 rows cur missing runs open_runs ci ss since es exp_state ev
+      # gh pr checks reads the PR's head: until GitHub reports this commit as the head it shows the old head's checks
+      # (also on a rerun after a WAIT, hence not only after a push). Once it was the head, another head is a push by
+      # someone else: its checks are never read as this head's
+      until h=$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null) && [ "$h" = "$mine" ]; do
+        if [ $head_seen = 1 ] && [ -n "$h" ]; then
+          gate_msg=$(printf 'WAIT #%s: the PR head moved to %s during the wait (rerun prep)' "$pr" "$(printf '%s' "$h" | cut -c1-7)"); gate_final=1; return 2
+        fi
+        i=$((i + 1))
+        if [ $i -ge "${MERGE_PR_HEAD_POLLS:-15}" ]; then
+          gate_msg=$(printf 'WAIT #%s: GitHub has not reported the pushed head yet (rerun prep)' "$pr"); return 2
+        fi
+        sleep "${MERGE_PR_POLL_SECS:-2}"
+      done
+      head_seen=1
+      # a fresh head whose CI has not registered yet shows no or only some checks, which reads as a pass. For 10 minutes
+      # after prep first saw this commit as the PR head (prep-seen; after prep's own push that is the push) it is a WAIT
+      # (a rerun included) while a check of another app the old head had is missing (by name) or a workflow that ran on the
+      # old head has no run yet (both known only after prep's own push), or while no check is reported although a workflow
+      # runs on this PR (pr_trigger). A time that is no epoch (missing, not digits,
+      # 13+ digits, in the future) restarts the window. After the window a
+      # deliberately removed check passes; not with WF_NO_WAIT_CI=1, which waits for no CI.
+      if ! { read -r ss since <"$gitdir/prep-seen" && [ "$ss" = "$mine" ] && case "${since:-}" in '' | *[!0-9]* | ?????????????*) false ;; esac; } 2>/dev/null; then
+        since=$(date +%s); echo "$mine $since" >"$gitdir/prep-seen"
+      elif [ "$since" -gt "$(date +%s)" ]; then # a time in the future (clock skew, a hand edit) would never end the window
+        since=$(date +%s); echo "$mine $since" >"$gitdir/prep-seen"
       fi
-      sleep "${MERGE_PR_POLL_SECS:-2}"
+      if [ "${WF_NO_WAIT_CI:-0}" != 1 ]; then
+        exp_state=""
+        { read -r es _ exp_state <"$gitdir/prep-expect"; } 2>/dev/null && [ "$es" = "$mine" ] || exp_state=""
+        if [ $(($(date +%s) - since)) -lt 600 ]; then
+          rows=$(check_rows "$pr") || { gate_msg=$(printf 'WAIT #%s: cannot read the checks of the head yet (rerun prep)' "$pr"); return 2; }
+          cur=$(cut -f2- <<<"$rows" | { grep . || :; })
+          if [ "$exp_state" = known ]; then
+            missing=$(tail -n +2 "$gitdir/prep-expect" | grep -vxF -f <(other_names <<<"$rows"; echo) | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+            [ -z "$missing" ] || { gate_msg=$(printf 'WAIT #%s: CI has not registered %s on the pushed head yet (rerun prep)' "$pr" "$missing"); return 2; }
+          fi
+          if [ "$(head -1 "$gitdir/prep-expect-wf" 2>/dev/null)" = "$mine" ] && [ -n "$(tail -n +2 "$gitdir/prep-expect-wf")" ]; then
+            runs=$(runs_of "$mine") || { gate_msg=$(printf 'WAIT #%s: cannot read the workflow runs of the head yet (rerun prep)' "$pr"); return 2; }
+            missing=$(tail -n +2 "$gitdir/prep-expect-wf" | grep -vxF -f <(cut -f1 <<<"$runs"; echo) | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+            [ -z "$missing" ] || { gate_msg=$(printf 'WAIT #%s: CI has not started %s on the pushed head yet (rerun prep)' "$pr" "$missing"); return 2; }
+          fi
+          if [ -z "$cur" ] && ev=$(pr_trigger "$wt" "$bref"); then
+            gate_msg=$(printf 'WAIT #%s: no check registered on head %s yet although a workflow runs on %s (rerun prep)' "$pr" "$(git -C "$wt" rev-parse --short HEAD)" "$ev"); return 2
+          fi
+        fi
+      fi
+      ci=$(ci_state "$pr") || { gate_msg="cannot read CI checks of PR #$pr after the push"; gate_die=1; return 2; }
+      case "$ci" in
+        invalid:*) printf 'NOT READY #%s:\nWF_REQUIRED_CHECKS names `%s`, which no check of this PR reports, but its parts are reported checks: the names are comma-separated (e.g. `%s`); fix .claude/issue-workflow.sh\n' "$pr" "${ci#invalid: }" "$(printf '%s' "${ci#invalid: }" | sed 's/  */,/g')"; exit 1 ;;
+        fail:*) printf 'NOT READY #%s:\nCI: failed check(s):%s\n' "$pr" "${ci#fail:}"; exit 1 ;;
+        pending:*) if [ "${WF_NO_WAIT_CI:-0}" = 1 ]; then printf 'note: CI pending:%s, not waited for (WF_NO_WAIT_CI=1)\n' "${ci#pending:}"
+                   else gate_msg=$(printf 'WAIT #%s: CI pending:%s (rerun prep when it is done)' "$pr" "${ci#pending:}"); return 2; fi ;;
+      esac
+      # a run that is not completed has jobs still to come (a `needs` job, matrix legs not registered yet): its checks so far
+      # pass, the run does not (#89). WF_REQUIRED_CHECKS names the checks that decide instead.
+      if [ "${WF_NO_WAIT_CI:-0}" != 1 ] && [ -z "${WF_REQUIRED_CHECKS:-}" ]; then
+        runs=$(runs_of "$mine") || { gate_msg=$(printf 'WAIT #%s: cannot read the workflow runs of the head (rerun prep)' "$pr"); return 2; }
+        open_runs=$(awk -F'\t' '$2 != "completed" && ($1 != "" || $3 != "") { print ($3 == "" ? $1 : $3) " (" ($2 == "" ? "unknown" : $2) ")" }' <<<"$runs" | sort -u | short_list)
+        [ -z "$open_runs" ] || { gate_msg=$(printf 'WAIT #%s: CI pending: workflow %s (rerun prep when it is done)' "$pr" "$open_runs"); return 2; }
+      fi
+      # the checks read above were the PR head's: still this head after the read, or they may be another's (#199)
+      h=$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null) || h=""
+      if [ "$h" != "$mine" ]; then
+        if [ -n "$h" ]; then gate_msg=$(printf 'WAIT #%s: the PR head moved to %s during the wait (rerun prep)' "$pr" "$(printf '%s' "$h" | cut -c1-7)"); gate_final=1
+        else gate_msg=$(printf 'WAIT #%s: cannot read the PR head after its checks (rerun prep)' "$pr"); fi
+        return 2
+      fi
+      return 0
+    }
+    budget=${MERGE_PR_CI_WAIT:-1200}; poll=${MERGE_PR_CI_POLL_SECS:-30}
+    case "$budget" in '' | *[!0-9]* | ??????*) echo "note: MERGE_PR_CI_WAIT='$budget' is no number of seconds: 1200"; budget=1200 ;; esac
+    case "$poll" in '' | *[!0-9]* | ?????*) echo "note: MERGE_PR_CI_POLL_SECS='$poll' is no number of seconds: 30"; poll=30 ;; esac
+    [ "${WF_NO_WAIT_CI:-0}" != 1 ] || budget=0 # waits for no CI, also not here
+    wstart=$(date +%s); last=""
+    while :; do
+      grc=0; ci_gate || grc=$?
+      [ $grc = 0 ] && break
+      waited=$(($(date +%s) - wstart))
+      if [ $gate_final = 1 ] || [ $waited -ge "$budget" ]; then
+        [ $gate_die = 0 ] || die "$gate_msg"
+        if [ "$budget" -gt 0 ]; then printf '%s (prep waited %s min %s s)\n' "$gate_msg" $((waited / 60)) $((waited % 60))
+        else printf '%s\n' "$gate_msg"; fi
+        exit 2
+      fi
+      reason=${gate_msg#WAIT #"$pr": }
+      if [ "$reason" != "$last" ]; then
+        printf 'waiting up to %s min for CI on %s: %s\n' $(((budget + 59) / 60)) "$(git -C "$wt" rev-parse --short HEAD)" "$reason"; last=$reason
+      fi
+      nap=$((budget - waited)); [ "$nap" -le "$poll" ] || nap=$poll
+      sleep "$nap"
     done
-    # a fresh head whose CI has not registered yet shows no or only some checks, which reads as a pass. For 10 minutes
-    # after prep first saw this commit as the PR head (prep-seen; after prep's own push that is the push) it is a WAIT
-    # (a rerun included) while a check of another app the old head had is missing (by name) or a workflow that ran on the
-    # old head has no run yet (both known only after prep's own push), or while no check is reported although a workflow
-    # runs on this PR (pr_trigger). A time that is no epoch (missing, not digits,
-    # 13+ digits, in the future) restarts the window. After the window a
-    # deliberately removed check passes; not with WF_NO_WAIT_CI=1, which waits for no CI.
-    if ! { read -r ss since <"$gitdir/prep-seen" && [ "$ss" = "$mine" ] && case "${since:-}" in '' | *[!0-9]* | ?????????????*) false ;; esac; } 2>/dev/null; then
-      since=$(date +%s); echo "$mine $since" >"$gitdir/prep-seen"
-    elif [ "$since" -gt "$(date +%s)" ]; then # a time in the future (clock skew, a hand edit) would never end the window
-      since=$(date +%s); echo "$mine $since" >"$gitdir/prep-seen"
-    fi
-    if [ "${WF_NO_WAIT_CI:-0}" != 1 ]; then
-      exp_state=""
-      { read -r es _ exp_state <"$gitdir/prep-expect"; } 2>/dev/null && [ "$es" = "$mine" ] || exp_state=""
-      if [ $(($(date +%s) - since)) -lt 600 ]; then
-        rows=$(check_rows "$pr") || { printf 'WAIT #%s: cannot read the checks of the head yet (rerun prep)\n' "$pr"; exit 2; }
-        cur=$(cut -f2- <<<"$rows" | { grep . || :; })
-        if [ "$exp_state" = known ]; then
-          missing=$(tail -n +2 "$gitdir/prep-expect" | grep -vxF -f <(other_names <<<"$rows"; echo) | tr '\n' ',' | sed 's/,$//; s/,/, /g')
-          [ -z "$missing" ] || { printf 'WAIT #%s: CI has not registered %s on the pushed head yet (rerun prep)\n' "$pr" "$missing"; exit 2; }
-        fi
-        if [ "$(head -1 "$gitdir/prep-expect-wf" 2>/dev/null)" = "$mine" ] && [ -n "$(tail -n +2 "$gitdir/prep-expect-wf")" ]; then
-          runs=$(runs_of "$mine") || { printf 'WAIT #%s: cannot read the workflow runs of the head yet (rerun prep)\n' "$pr"; exit 2; }
-          missing=$(tail -n +2 "$gitdir/prep-expect-wf" | grep -vxF -f <(cut -f1 <<<"$runs"; echo) | tr '\n' ',' | sed 's/,$//; s/,/, /g')
-          [ -z "$missing" ] || { printf 'WAIT #%s: CI has not started %s on the pushed head yet (rerun prep)\n' "$pr" "$missing"; exit 2; }
-        fi
-        if [ -z "$cur" ] && ev=$(pr_trigger "$wt" "$bref"); then
-          printf 'WAIT #%s: no check registered on head %s yet although a workflow runs on %s (rerun prep)\n' "$pr" "$(git -C "$wt" rev-parse --short HEAD)" "$ev"; exit 2
-        fi
-      fi
-    fi
-    ci=$(ci_state "$pr") || die "cannot read CI checks of PR #$pr after the push"
-    case "$ci" in
-      invalid:*) printf 'NOT READY #%s:\nWF_REQUIRED_CHECKS names `%s`, which no check of this PR reports, but its parts are reported checks: the names are comma-separated (e.g. `%s`); fix .claude/issue-workflow.sh\n' "$pr" "${ci#invalid: }" "$(printf '%s' "${ci#invalid: }" | sed 's/  */,/g')"; exit 1 ;;
-      fail:*) printf 'NOT READY #%s:\nCI: failed check(s):%s\n' "$pr" "${ci#fail:}"; exit 1 ;;
-      pending:*) if [ "${WF_NO_WAIT_CI:-0}" = 1 ]; then printf 'note: CI pending:%s, not waited for (WF_NO_WAIT_CI=1)\n' "${ci#pending:}"
-                 else printf 'WAIT #%s: CI pending:%s (rerun prep when it is done)\n' "$pr" "${ci#pending:}"; exit 2; fi ;;
-    esac
-    # a run that is not completed has jobs still to come (a `needs` job, matrix legs not registered yet): its checks so far
-    # pass, the run does not (#89). WF_REQUIRED_CHECKS names the checks that decide instead.
-    if [ "${WF_NO_WAIT_CI:-0}" != 1 ] && [ -z "${WF_REQUIRED_CHECKS:-}" ]; then
-      runs=$(runs_of "$mine") || { printf 'WAIT #%s: cannot read the workflow runs of the head (rerun prep)\n' "$pr"; exit 2; }
-      open_runs=$(awk -F'\t' '$2 != "completed" && ($1 != "" || $3 != "") { print ($3 == "" ? $1 : $3) " (" ($2 == "" ? "unknown" : $2) ")" }' <<<"$runs" | sort -u | short_list)
-      [ -z "$open_runs" ] || { printf 'WAIT #%s: CI pending: workflow %s (rerun prep when it is done)\n' "$pr" "$open_runs"; exit 2; }
-    fi
     echo "ready: gh pr merge $pr --merge" ;;
   after)
     pr=${1:?usage: after <pr> "<summary>"}; summary=${2:?usage: after <pr> "<summary>"}
