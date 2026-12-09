@@ -5,7 +5,7 @@ argument-hint: "[issue numbers to limit the run] [delete]"
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh issue edit *) Bash(gh issue close *) Bash(gh issue create *) Bash(gh label list *) Bash(gh label create *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh repo view *) Bash(git log *) Bash(git grep *) Bash(git fetch *) Bash(git show *) Bash(~/.claude/agent-workflow/bin/issue-status.sh *) Bash(~/.claude/agent-workflow/bin/decide.sh *)
 hooks:
   PreToolUse:
-    - matcher: Bash
+    - matcher: Bash|Monitor
       hooks:
         - type: command
           command: "\"$HOME\"/.claude/agent-workflow/bin/guard.sh"

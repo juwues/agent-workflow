@@ -6,7 +6,7 @@ arguments: [issue]
 allowed-tools: Bash(gh issue view *) Bash(gh issue comment *) Bash(gh issue edit *) Bash(gh label create *) Bash(gh label list *) Bash(~/.claude/agent-workflow/bin/issue-status.sh *) Bash(~/.claude/agent-workflow/bin/decide.sh *)
 hooks:
   PreToolUse:
-    - matcher: Bash
+    - matcher: Bash|Monitor
       hooks:
         - type: command
           command: "\"$HOME\"/.claude/agent-workflow/bin/guard.sh"

@@ -34,4 +34,4 @@ Committing and pushing are part of the development workflow: do them yourself (o
 
 ## Waiting in shell loops
 
-Never `while pgrep -f <text>`: it matches its own command line and never ends. Wait on a log line, a file or `node_modules/.bin/<tool>`, or use Monitor with an until-loop. For CI use `gh pr checks <pr> --watch` (or `--json bucket` with jq), never a grep on its tab-separated output: it never matches and runs to the time limit.
+Never `while pgrep -f <text>`: a forked copy of the shell (on Linux the shell itself) carries the text, so it matches and never ends (guard.sh blocks it in workflow sessions). Wait on a log line, a file or `node_modules/.bin/<tool>`, or use Monitor with an until-loop. For CI use `gh pr checks <pr> --watch` (or `--json bucket` with jq), never a grep on its tab-separated output: it never matches and runs to the time limit.
