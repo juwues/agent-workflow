@@ -24,6 +24,8 @@
 #              rules; not for a fork's PR), its local branch without a worktree, and its remote head branch
 # Also `proto-serve.sh prune`: stops the prototype servers of issues that are closed or have left Design;
 # a removed proto branch also loses its hosted preview (`proto-serve.sh unhost`).
+# Also `sprint-close.sh`: closes an open sprint tracker whose members are all closed or dropped and that no open PR
+# belongs to (a closing PR that did not name the tracker); `kept tracker #<n>: <reason>` for every one left open.
 # Exit: 0 clean run, 1 something could not be checked or removed (the output says what), 64 usage.
 set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -286,6 +288,10 @@ fi
 
 # Prototype servers (proto-serve.sh) of issues that are closed or have left Design. Never changes the exit code.
 "$DIR/proto-serve.sh" prune $([ $dry = 1 ] && echo --dry-run) || echo "sweep: proto-serve.sh prune failed"
+
+# Sprint trackers whose sprint is over (sprint-close.sh: all members closed, no open sprint PR). Never changes the exit code;
+# the script says why itself when it cannot read the trackers.
+"$DIR/sprint-close.sh" $([ $dry = 1 ] && echo --dry-run) || :
 
 echo "sweep: removed $removed, kept $kept$([ $dry = 1 ] && echo ' (dry run)')"
 exit $rc

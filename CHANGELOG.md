@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Fixed
+
+- A sprint tracker no longer stays open after its sprint ended: `merge-pr.sh prep` refuses a PR that closes a sprint member without `Closes #<tracker>`, and the sweep closes an open tracker whose non-dropped members are all closed and that no open PR belongs to (`bin/sprint-close.sh`; it keeps a tracker it cannot prove finished and says why). `reference/sprint.md` says to put a chat answer about a member onto the tracker with `decide.sh answer` and `resolve`, and what the tracker's integration-branch line looks like (#201).
+
 ### Changed
 
 - The shipped heavy model tier (`WF_MODEL_HEAVY`) is `opus` instead of `claude-fable-5-2`: in the built-in defaults, the `balanced` and `quality` presets of `install.sh` and the docs. An existing install keeps the heavy model it recorded; `install.sh --model-heavy opus` changes it (#194).
