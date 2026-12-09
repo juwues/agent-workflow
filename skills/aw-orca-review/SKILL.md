@@ -1,6 +1,6 @@
 ---
 name: aw-orca-review
-description: Review a newly installed Orca version for effects on agent-workflow (orchestration skills, worker hooks, project hooks calling `orca`), propose the changes, ask the user, apply and record them. The user runs it by hand after updating Orca; also use when asked to check Orca updates, release notes or changelogs against the workflow.
+description: Review a newly installed Orca version (release notes, changelog) for effects on agent-workflow's skills and hooks; propose, apply and record the changes. Run by hand after an Orca update or when asked to check one.
 argument-hint: "[skip]"
 ---
 

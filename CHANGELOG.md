@@ -11,6 +11,8 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 - A repeated `tandem push ... start`, or a second coordinator, no longer starts a second lead for an issue another Run of the repo already works: `next.sh`'s duplicate guard sees the Tasks of every Run (a Task whose spec names another repo does not count), and `docs/contract.md` now says Todo means "staged or handed, not started": only a push or a launch hands an issue over (#189).
 - `next.sh` keeps the spec and start receipt of every round: a stage that starts again for an issue writes `<n>-<stage>-<k>.spec` and `.receipt.json` instead of overwriting the first start's, so the final report can prove each Task's model (#190).
+- A typed `/aw-build` runs on sonnet for that turn (its frontmatter `model:`), not on the session's model; a lead that calls it through the Skill tool keeps its tier, so hard builds on the heavy tier stay there. Its copy-pass and design-gate sub-agents name the default tier (#192).
+- The eight `aw-*` skill descriptions are 42% shorter (2,925 to 1,689 characters), so other skills keep their descriptions in Claude Code's skill list; `.claude/test-docs.sh` caps them at 240 characters each and 1,700 together (#193).
 - A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
 
 ## [2.6.0] - 2026-12-04

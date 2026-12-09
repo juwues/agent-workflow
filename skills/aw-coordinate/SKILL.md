@@ -1,6 +1,6 @@
 ---
 name: aw-coordinate
-description: Act as the coordinator that drives GitHub issues (or free-text ideas) from rough idea to a merged PR with supervised workers running /aw-ui-design, /aw-specify, /aw-build and /code-review (Orca workers; Claude Code subagents when Orca is not installed). Use when the user hands off issues or ideas to be designed, specified, built and reviewed, says "orchestrate" or "hand off and supervise", or wants several issues worked in parallel.
+description: Drive GitHub issues or ideas to merged PRs with supervised workers that design, specify, build and review. Use when the user hands off issues, says "orchestrate" or "hand off and supervise", or wants issues worked in parallel.
 argument-hint: <issue numbers | label query | free text> [interactive] [subagents]
 arguments: [input]
 allowed-tools: Bash(orca *) Bash(gh issue *) Bash(gh pr *) Bash(gh label *)
