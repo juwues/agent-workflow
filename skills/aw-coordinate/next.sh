@@ -25,7 +25,7 @@
 #        command; it polls worker-show (takes no mail) and exits 0 with `changed: <dispatch> <status>` when a dispatch
 #        is no longer in the status it had at the first look (or already completed/failed then). Exit 2 `unchanged`
 #        after --max-secs (default: until a change), 1 on an unreadable worker-show.
-#   --force (start, settle): start a queued task although a non-terminal Task of the Run already names its issue.
+#   --force (start, settle): start a queued task although a non-terminal Task of any Run of the repo already names its issue.
 #
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
@@ -202,7 +202,7 @@ dup_task() { # dup_task <issue> [<repo>]: sets DUPINFO to id and status of a non
   orca_o duplicate task-list --environment local --json --full
   jq -e '.result.tasks | type == "array"' "$TMP/out" >/dev/null 2>&1 || fail duplicate "unreadable task-list"
   DUPINFO=$(jq -r --arg n "$1" --arg repo "${2:-}" '.result.tasks[]? | select((.status // "") as $s | ["completed", "failed", "cancelled"] | index($s) | not)
-    | select($repo == "" or ((.spec // "") | (test("WF_REPO=") | not) or contains("WF_REPO=" + $repo + " ")))
+    | select($repo == "" or ((.spec // "") | ([scan("WF_REPO=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)") | .[0] | ascii_downcase]) as $r | (test("WF_REPO=") | not) or ($r | index($repo | ascii_downcase)) != null))
     | select(([.task_title // "" | scan("^#[0-9]+(?:\\+#[0-9]+)*") | split("+") | map(ltrimstr("#")) | index($n)] | any(. != null)) or ((.spec // "")[0:60] | test("^ *Issue #" + $n + "([^0-9]|$)"))) | "\(.id) (\(.status))"' "$TMP/out" | head -1)
 }
 

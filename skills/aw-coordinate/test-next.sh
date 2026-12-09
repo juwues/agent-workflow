@@ -181,7 +181,7 @@ reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","sp
 q "#7 lead" lead 7 -- --agent claude
 out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>"$T/err"); rc=$?
 check "cross-Run: a Task listed for another Run blocks the issue" '[ $rc = 1 ] && grep -q "task_run1 (dispatched)" "$T/err" && ! grep -q "task-create" "$T/state/calls"'
-check "cross-Run: task-list is asked without --run" 'grep "^orchestration task-list" "$T/state/calls" | grep -qv -- "--run"'
+check "cross-Run: task-list is asked without --run" 'grep -q "^orchestration task-list" "$T/state/calls" && ! grep "^orchestration task-list" "$T/state/calls" | grep -q -- "--run"'
 reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/other ~/x/decide.sh log 7"}'
 q "#7 lead" lead 7 -- --agent claude
 out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>&1); rc=$?
@@ -190,6 +190,14 @@ reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","sp
 q "#7 lead" lead 7 --repo acme/other -- --agent claude
 out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>"$T/err"); rc=$?
 check "cross-Run: --repo of the queued args is the repo compared" '[ $rc = 1 ] && grep -q "task_run1" "$T/err"'
+reset; tasks '{"id":"task_a","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix.\nexport WF_REPO=Acme/App;"}'
+q "#7 lead" lead 7 -- --agent claude
+WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
+check "cross-Run: the slug ends at ; or end of line and compares case-insensitively" '[ $rc = 1 ] && grep -q "task_a" "$T/err"'
+reset; tasks '{"id":"task_b","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/app-2 x"}'
+q "#7 lead" lead 7 -- --agent claude
+out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>&1); rc=$?
+check "cross-Run: acme/app-2 is not acme/app" '[ $rc = 0 ] && printf "%s" "$out" | grep -q "^started: #7 lead"'
 reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. No repo named."}'
 q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
