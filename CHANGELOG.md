@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Changed
+
+- A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
+
 ## [2.6.0] - 2026-12-04
 
 ### Changed

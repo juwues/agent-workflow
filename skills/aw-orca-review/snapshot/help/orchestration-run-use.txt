@@ -10,7 +10,7 @@ Options:
   --pairing-code <code>  Run against a remote Orca server using an orca://pair?... code
   --environment <selector> Run against a saved paired Orca server (id or name), or `local` for this machine's own Orca over ORCA_ENVIRONMENT/ORCA_PAIRING_CODE; terminal handles belong to the server that issued them
   --id <id>             Identifier for a target item or permission
-  --from
+  --from <handle>        Caller handle (optional; defaults to the current chat session or ORCA_TERMINAL_HANDLE)
   --takeover-legacy
   --retry-request <id>  Reissue an earlier request by its ID; replays its result instead of repeating it
   --full                 Print the full record Orca returned instead of the concise view

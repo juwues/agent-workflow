@@ -16,6 +16,6 @@ Options:
   --deps
   --parent
   --run
-  --from
+  --from <handle>        Caller handle (optional; defaults to the current chat session or ORCA_TERMINAL_HANDLE)
   --retry-request <id>  Reissue an earlier request by its ID; replays its result instead of repeating it
   --full                 Print the full record Orca returned instead of the concise view

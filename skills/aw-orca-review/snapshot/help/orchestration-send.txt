@@ -1,6 +1,6 @@
 orca orchestration send
 
-Usage: orca orchestration send --subject <text> [--to <run:id|dispatch:id|bot:name|legacy_handle>] [--interrupt] [--chat <id|new> | --item <n> [--file <path>]...] [--on <server> | --on-client <computer>] [--run <run_id>] [--from <handle>] [--body <text> | --body-file <path|->] [--type <type>] [--priority <level>] [--thread-id <id>] [--payload <json>] [--task-id <id>] [--dispatch-id <id>] [--outcome <succeeded|failed>] [--files-modified <csv>] [--report-path <path>] [--phase <text>] [--retry-request <id>] [--json] [--full]
+Usage: orca orchestration send --subject <text> [--to <run:id|dispatch:id|bot:name|legacy_handle>] [--interrupt | --delivery <queue|immediate>] [--for <message_id>] [--chat <id|new> | --item <n> [--file <path>]...] [--on <server> | --on-client <computer>] [--run <run_id>] [--from <handle>] [--body <text> | --body-file <path|->] [--type <type>] [--priority <level>] [--thread-id <id>] [--payload <json>] [--task-id <id>] [--dispatch-id <id>] [--outcome <succeeded|failed>] [--files-modified <csv>] [--report-path <path>] [--phase <text>] [--retry-request <id>] [--json] [--full]
 
 Send an inter-agent message
 
@@ -9,35 +9,36 @@ Options:
   --json                 Emit machine-readable JSON
   --pairing-code <code>  Run against a remote Orca server using an orca://pair?... code
   --environment <selector> Run against a saved paired Orca server (id or name), or `local` for this machine's own Orca over ORCA_ENVIRONMENT/ORCA_PAIRING_CODE; terminal handles belong to the server that issued them
-  --to
-  --chat
-  --item
-  --file
-  --on
-  --on-client
-  --run
-  --from
-  --subject
-  --body
-  --body-file
-  --type
-  --priority
-  --thread-id
-  --payload
+  --to <address>         Recipient: run:<id>, dispatch:<id>, bot:<name>, @group, term_..., or orca_session_id:... (workers default to coordinator)
+  --chat <id|new>        With --to bot:<name>, land in that chat, or new to start one, which needs --type handoff or --type question (default: Home Chat)
+  --item <n>             With --to bot:<name>, target the chat owning item <n>; with a finished dispatch, start a follow-up for it
+  --for <message_id>     With --to dispatch:<id>, link the worker to a question you are directing it to answer
+  --file <path>          With --to bot:<name> --item <n>, send this file too (repeatable; not with --type status)
+  --on <server>          Mail a terminal, chat agent or bot:<name> on a paired Orca server (do not use --environment)
+  --on-client <computer> Mail a bot on a paired computer
+  --run <run_id>         Run ID when not inferred from caller or recipient
+  --from <handle>        Caller handle (optional; defaults to the current chat session or ORCA_TERMINAL_HANDLE)
+  --subject <text>       Message subject (required)
+  --body <text>          Message body text
+  --body-file <path|->   Read message body from a file or stdin (avoids shell quoting)
+  --type <type>          status (default, except --to bot:<name> without --on or --on-client, which needs an explicit --type handoff, question or status), dispatch, worker_done, merge_ready, escalation, handoff, decision_gate, or question
+  --priority <level>     Message priority: normal, high, or urgent
+  --thread-id <id>       Thread or parent message ID
+  --payload <json>       Raw structured payload JSON (prefer --task-id/--dispatch-id/--outcome)
   --task-id <id>        Task id to include in orchestration payload JSON
   --dispatch-id <id>    Dispatch id to include in orchestration payload JSON
-  --dispatch-capability
+  --dispatch-capability <token> Dispatch capability token (legacy hosts)
   --retry-request <id>  Reissue an earlier request by its ID; replays its result instead of repeating it
-  --outcome
+  --outcome <result>     Required with --type worker_done: succeeded or failed
   --files-modified <csv> Comma-separated files for orchestration payload JSON
   --report-path <path>  Report path to include in orchestration payload JSON
   --phase <text>        Worker phase to include in orchestration payload JSON
   --interrupt            Send as an interrupt-style input when supported
+  --delivery <queue|immediate> Default: queue; immediate refuses busy, held, or settled local workers
   --full                 Print the full record Orca returned instead of the concise view
 
 Notes:
-  Status never wakes: put where your work stands on your item (bot) or task (worker), and read theirs there. To answer an agent waiting on you, whether accepting or reporting the result, reply to its message (orca orchestration reply --id <msg>); to make one act, or to pass on your owner's decision or an instruction, send a question or handoff (--item <n> only for the recipient's item it is about). When you answer agent mail, answer once and only what it asks; never send acknowledgements or thanks; write plain sentences with normal spacing. A worker's is task-update --note; a bot's is its item (orca bot item comment). Between a worker and its coordinator, every send wakes the other, status included.
-  Valid --type values: status, dispatch, worker_done, merge_ready, escalation, handoff, decision_gate, question.
+  Status never wakes: put where your work stands on your item (bot) or task (worker), and read theirs there. To answer an agent waiting on you, whether accepting or reporting the result, reply to its message (orca orchestration reply --id <msg>); to make one act, or to pass on your owner's decision or an instruction, send a question or handoff (--item <n> only for the recipient's item it is about). When you answer agent mail, answer only what it asks (you can reply to the same message id again with a later result); never send acknowledgements or thanks; write plain sentences with normal spacing. A worker's is task-update --note; a bot's is its item (orca bot item comment). An active worker's --type status (the default) to its own coordinator is recorded there too and wakes no one, unless it carries --thread-id.
   To answer a worker question, use orchestration reply --id <msg_id> --body <text> with the same Orca CLI executable.
   Group addresses (@all, @idle, @codex, ...) reach the live Dispatches of your own Run; a sender in no Run must use run:<id> or dispatch:<id>. @worktree:<id> names one workspace.
   Run groups exclude their owning coordinator; send to run:<id> to raise something with yours. Nested coordinators receive group mail in their child Run mailbox; @worktree:<id> includes workspace coordinators. On Windows PowerShell, quote group addresses such as --to "@all" or --to "@worktree:<id>".
@@ -47,9 +48,11 @@ Notes:
   worker_done is an exact-Dispatch signal and cannot target groups; omit --to to use the Dispatch's Run mailbox. worker_done requires --outcome succeeded or --outcome failed. failed means only that the worker could not finish (e.g. no access to the repo); finished work is succeeded even when results are bad (e.g. tests found bugs), with the problems listed in the body.
   From a worker, an omitted recipient defaults to its coordinator, also after it finished; mail sent after finishing, worker_done included, leaves the finished task unchanged.
   Use --to dispatch:<id> for attempt-specific coordinator guidance; Orca durably relays it to a connected worker server.
-  Add --interrupt to stop a busy chat worker's current turn and deliver the message as its next turn; an idle worker gets normal mail.
+  With --to dispatch:<id> (not --on, --on-client, or lifecycle --type values, which refuse --for), --for <message id> links the worker to a question you took and are directing it to answer (both follow-ups to a finished worker and mail to a running one). A valid dispatch send still goes through if the question cannot be linked; the receipt says why.
+  Add --interrupt to stop a busy worker's current turn so the message is its next input; if that worker can't be interrupted it arrives as normal mail, and the receipt says which.
+  Add --delivery immediate (default: queue) to refuse busy, held, or settled local workers immediately instead of queuing behind an active turn or starting a follow-up.
   A worker_done with the active task/dispatch IDs completes that task only from the dispatched pane. When stable pane identity is unavailable, the sender handle must exactly match the dispatch assignee; injected preambles include the correct --from value.
   Prefer --task-id/--dispatch-id/etc. over raw --payload JSON in worker commands; PowerShell strips JSON quotes easily.
   For a long or multi-line body, write it to a file and pass --body-file <path> (or - for stdin); the CLI reads it on this computer, so no shell quoting applies.
-  --on <server> mails a terminal or chat agent on a paired server (--to term_… or orca_session_id:…). Your own Orca carries it, and replies come back to your own check. From an agent, --environment runs the command on that server and delivers no mail.
-  --on-client <computer> mails a bot on a computer paired to this Orca (--to bot:<id>), as `orca bot list` or its mention in your chat names it; its reply comes back to your own check. A bot that computer does not always let this Orca ask needs its owner's OK or declines. The send fails at once if Orca cannot identify that computer.
+  --on <server> mails a terminal, chat agent or bot on a paired server (--to term_…, orca_session_id:… or bot:<name>). Your own Orca carries it, and replies come back to your own check. From an agent, --environment runs the command on that server and delivers no mail.
+  --on-client <computer> mails a bot on a computer paired to this Orca (--to bot:<id>), as `orca bot list` or its mention in your chat names it; its reply comes back to your own check. Until that computer's owner lets this Orca's agents message its bots (Settings → Bots → Messages from other computers there), the first send asks the owner once and later ones wait or decline. The send fails at once if Orca cannot identify that computer.
