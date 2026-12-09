@@ -18,7 +18,8 @@
 #        an issue the PR closes, #<m> has no `decision-resolved D<k>` marker, no or several lines match, or the body
 #        changed since it was read; reads the body back after the write. A rerun on a line already deferred so: exit 0 (refused while another matching line is still open).
 #   merge-pr.sh prep <pr>
-#        refuse on a hold label, an open needs-decision, no `Closes #<n>` (opt-out: `No-issue: <reason>` or `Part of #<n>`; the rule is lib.sh wf_pr_links_issue, guard.sh uses it too), a
+#        refuse on a hold label, an open needs-decision, a sprint member (label `sprint`, a row of an open tracker's table that is not `dropped`) whose tracker the PR does not close (`PR closes sprint member #n but not its tracker #t`; a failed lookup refuses),
+#        no `Closes #<n>` (opt-out: `No-issue: <reason>` or `Part of #<n>`; the rule is lib.sh wf_pr_links_issue, guard.sh uses it too), a
 #        failing review-check or a fix round without its delta-review (rounds.sh; subagent mode only: no round markers,
 #        no refusal; an unreadable round state refuses), or a PR worktree with uncommitted changes or untracked, not-ignored
 #        files (WF_DIRTY_OK_GLOBS and unchanged output of an earlier prep verify allowed; not checked on a rerun for the head it
@@ -600,6 +601,17 @@ case "$cmd" in
         [ "$l" = needs-decision ] && stop="$stop\nhold: issue #$n has an open needs-decision"
         for h in $WF_HOLD_LABELS; do [ "$l" = "$h" ] && stop="$stop\nhold: issue #$n label $l"; done
       done
+      # a sprint member whose tracker the PR does not close leaves the tracker open after the sprint (and its decision
+      # request unresolved): only a `sprint` issue costs the extra lookup; a failed lookup holds (fail closed)
+      case " $(echo $ilabels) " in *" sprint "*)
+        tl=$(gh issue list --label sprint --state open --json number,body --limit 100) || die "gh issue list --label sprint failed: cannot check the sprint tracker of #$n"
+        for t in $(jq -r '.[] | select((.body // "") | test("^\\s*<!-- sprint-tracker -->")) | .number' <<<"$tl"); do
+          mst=$(jq -r --argjson t "$t" '.[] | select(.number == $t) | .body' <<<"$tl" | wf_sprint_rows | awk -F'\t' -v n="$n" '$1 == n { print "row " $2; exit }')
+          # no row for #n here: not this tracker; a row that says `dropped` is a member the PR does not close
+          [ -n "$mst" ] && [ "$mst" != "row dropped" ] || continue
+          printf '%s\n' "$issues" | grep -qx "$t" || stop="$stop\nPR closes sprint member #$n but not its tracker #$t: add 'Closes #$t'"
+        done ;;
+      esac
     done
     # Only a fail-closed read here: a failed check of a head prep is about to replace (base merged in, commits pushed)
     # is no refusal; the checks of the head prep leaves behind decide (below).

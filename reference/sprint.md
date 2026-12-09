@@ -22,7 +22,7 @@ A `needs-design` issue runs Design as usual and joins the sprint once its UX dec
 
 ## Start
 
-1. **Tracker**: an open issue with label `sprint` whose body starts with `<!-- sprint-tracker -->` is the running sprint: resume it ("Recovery"), add the new members. Else create one: `gh label create sprint --force --color FEF2C0 --description "Sprint: built into the integration branch, tested by the user, hardened together"`, then `gh issue create --title "Sprint <YYYY-MM-DD>: #a #b" --label sprint --body-file <file>` with the marker, the integration branch and one table row per member: `| #<n> <title> | <state> | <PRs into the integration branch> |`. States: `building`, `testing`, `change`, `passt`, `dropped`, `hardening`. You own this body and rewrite it after every change; the thread holds only test rounds, hardening questions and the hardening PR. Label each member `sprint`.
+1. **Tracker**: an open issue with label `sprint` whose body starts with `<!-- sprint-tracker -->` is the running sprint: resume it ("Recovery"), add the new members; one whose members are all closed or dropped is a finished sprint that the sweep closes (`sprint-close.sh`), never resumed. Else create one: `gh label create sprint --force --color FEF2C0 --description "Sprint: built into the integration branch, tested by the user, hardened together"`, then `gh issue create --title "Sprint <YYYY-MM-DD>: #a #b" --label sprint --body-file <file>` with the marker, a line `` Integration branch: `<ib>` `` (the sweep reads it) and one table row per member: `| #<n> <title> | <state> | <PRs into the integration branch> |`. States: `building`, `testing`, `change`, `passt`, `dropped`, `hardening`. You own this body and rewrite it after every change; the thread holds only test rounds, hardening questions and the hardening PR. Label each member `sprint`.
 2. **Integration branch** `<ib>`, ref commands only (never switch the main checkout): `git fetch origin`; missing, or `git merge-base --is-ancestor origin/<ib> origin/<default>` holds: `git push origin origin/<default>:refs/heads/<ib>` (create or fast-forward). Commits outside the default branch and no open tracker before this run: never reset; a decision request on the tracker (keep and look first, or reset), the sprint parks.
 3. **Builds**: one `spec.sh sprint <n>` per member (batches as screening says, `--batch`), in parallel within `WF_MAX_WORKERS`; tier as for a lead.
 
@@ -53,6 +53,8 @@ After `decide.sh resolve <tracker> …`, per member:
 - **drop**: row `dropped`; hardening reverts it.
 - **no answer** (`reads as … no answer`): stays `testing`, asked again next round.
 
+An answer the user gives in chat about a sprint member (not as a reply on the tracker) goes onto the tracker first: `decide.sh answer <tracker> "<text>"`, then `decide.sh resolve <tracker> "<text>"`, so the tracker's request is resolved and `needs-decision` is dropped; closing the member by hand does neither.
+
 After the iterations merge, the next test round asks about the changed members only. Every member `passt` or `dropped`: hardening.
 
 ## Hardening
@@ -65,4 +67,4 @@ After the iterations merge, the next test round asks about the changed members o
 
 ## Recovery
 
-The tracker is the durable state: its rows, its requests (`decide.sh status`), the PRs into `<ib>` (`gh pr list --base <ib> --state all`) and, in subagent mode, `plan.sh` (step `sprint` = an open sprint PR to merge). A row whose PR is merged is at least `testing`; a merged hardening PR closed everything. Resume, never duplicate.
+The tracker is the durable state: its rows, its requests (`decide.sh status`), the PRs into `<ib>` (`gh pr list --base <ib> --state all`) and, in subagent mode, `plan.sh` (step `sprint` = an open sprint PR to merge). A row whose PR is merged is at least `testing`; a merged hardening PR closed everything. A tracker that is still open although every non-dropped member is closed and no open PR belongs to the sprint is stale: `sweep.sh` closes it (`sprint-close.sh`: it keeps any tracker it cannot prove finished, one `kept tracker` line each, among them one whose integration branch still holds commits the default branch lacks; an open decision request does not keep it); do not resume it. `merge-pr.sh prep` refuses a PR that closes a sprint member without `Closes #<tracker>`. Resume, never duplicate.
