@@ -30,9 +30,12 @@
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
 # and a port is free (spec.sh exit 3 leaves the task queued): spec.sh > <ledger>/<n>-<stage>.spec, task-create,
-# worker-start. A queued task whose issue (`#<n>` leading the title, `#7+#8` batch titles included, or the spec's own `Issue #<n>` header) another
-# non-terminal Task of the Run already names is skipped as `duplicate` (failed-starts, exit 1 at the end): a second
-# coordinator, or a rerun, must not start a second lead. A failed step is never retried and never hidden: the task goes to <ledger>/failed-starts, the
+# worker-start. A stage that runs again for an issue never overwrites the earlier round: round 1 is <n>-<stage>.spec
+# (+ .receipt.json), round k >= 2 is <n>-<stage>-<k>.spec (+ -<k>.receipt.json); the `started:` line names the spec path.
+# A queued task whose issue (`#<n>` leading the title, `#7+#8` batch titles included, or the spec's own `Issue #<n>` header) another
+# non-terminal Task of any Run of the repo already names is skipped as `duplicate` (failed-starts, exit 1 at the end): a second
+# coordinator, a rerun or a repeated `tandem push ... start` must not start a second lead. A Task whose spec names another
+# repo (`WF_REPO=<other>`) does not count; a spec without any `WF_REPO=` does. A failed step is never retried and never hidden: the task goes to <ledger>/failed-starts, the
 # script exits 1 and names the stage (spec | task-create | start). A port reserved for a failed start stays
 # reserved until you have checked `worker-list` (an outcome_unknown start may be running).
 # Every run ends with the end-turn line: end your turn, Orca wakes you when a worker reports, asks or stops.
@@ -187,11 +190,19 @@ drop_line() { tail -n +2 "$ledger/queue" >"$ledger/queue.tmp"; mv "$ledger/queue
 free_port() { [ -z "${1:-}" ] || bash "$DIR/spec.sh" release-port "$1" --ledger "$ledger" >/dev/null 2>&1; return 0; }
 park_failed() { printf '%s\t%s\n' "$1" "$2" >>"$ledger/failed-starts"; }
 
-dup_task() { # dup_task <issue>: sets DUPINFO to id and status of a non-terminal Task of the Run that names #<issue> (title or spec head)
-  # shellcheck disable=SC2046
-  orca_o duplicate task-list --environment local --json --full $(run_flag)
+spec_repo() { # spec_repo <spec.sh args>: the repo of the issue: --repo of the queued args, else the run repo ("" = unknown)
+  local i j
+  for ((i = 1; i < $#; i++)); do [ "${!i}" = --repo ] && { j=$((i + 1)); echo "${!j}"; return 0; }; done
+  (cd "$ledger" && wf_repo_slug 2>/dev/null) || wf_repo_slug 2>/dev/null || true
+}
+
+dup_task() { # dup_task <issue> [<repo>]: sets DUPINFO to id and status of a non-terminal Task of any Run that names #<issue> (title or spec head)
+  # No --run: a Task of another Run counts too (a second coordinator, a repeated push). Issue numbers repeat across repos, so a Task whose
+  # spec names another repo (WF_REPO=<other>) is no match; a spec without WF_REPO= (or an unknown repo) matches.
+  orca_o duplicate task-list --environment local --json --full
   jq -e '.result.tasks | type == "array"' "$TMP/out" >/dev/null 2>&1 || fail duplicate "unreadable task-list"
-  DUPINFO=$(jq -r --arg n "$1" '.result.tasks[]? | select((.status // "") as $s | ["completed", "failed", "cancelled"] | index($s) | not)
+  DUPINFO=$(jq -r --arg n "$1" --arg repo "${2:-}" '.result.tasks[]? | select((.status // "") as $s | ["completed", "failed", "cancelled"] | index($s) | not)
+    | select($repo == "" or ((.spec // "") | (test("WF_REPO=") | not) or contains("WF_REPO=" + $repo + " ")))
     | select(([.task_title // "" | scan("^#[0-9]+(?:\\+#[0-9]+)*") | split("+") | map(ltrimstr("#")) | index($n)] | any(. != null)) or ((.spec // "")[0:60] | test("^ *Issue #" + $n + "([^0-9]|$)"))) | "\(.id) (\(.status))"' "$TMP/out" | head -1)
 }
 
@@ -228,14 +239,17 @@ fill() {
     line=$(head -1 "$ledger/queue")
     IFS=$'\t' read -r title specs starts <<<"$line"
     IFS=$'\x1f' read -r -a spec <<<"$specs"; IFS=$'\x1f' read -r -a start <<<"$starts"
-    stage=${spec[0]}; n=${spec[1]}; sf="$ledger/$n-$stage.spec"
-    DUPINFO=""; [ $force = 1 ] || dup_task "$n"
+    stage=${spec[0]}; n=${spec[1]}
+    DUPINFO=""; [ $force = 1 ] || dup_task "$n" "$(spec_repo "${spec[@]}")"
     if [ -n "$DUPINFO" ]; then
       drop_line; park_failed "$title" "duplicate of $DUPINFO"; DUP="$DUP $title"
       echo "next.sh: stage duplicate: '$title' skipped, Task $DUPINFO already names #$n (another coordinator, or a rerun); --force starts it anyway" >&2
       continue
     fi
+    sf="$ledger/$n-$stage.spec"; k=1 # a repeated stage never overwrites round 1's spec and receipt
+    while [ -e "$sf" ]; do k=$((k + 1)); sf="$ledger/$n-$stage-$k.spec"; done
     bash "$DIR/spec.sh" "${spec[@]}" --ledger "$ledger" >"$sf" 2>"$TMP/err"; local rc=$?
+    if [ $rc != 0 ]; then rm -f "$sf"; fi # no half-written spec that would use up an index
     if [ $rc = 3 ]; then finish_starts; echo "port: none free, '$title' stays queued"; return 0; fi
     if [ $rc != 0 ]; then
       drop_line; park_failed "$title" "spec"
