@@ -60,7 +60,7 @@ Without `orca` on PATH, `/aw-coordinate 12 15 #18` runs in subagent mode: it scr
 
 `install.sh` links every `skills/*` into `~/.claude/skills/` and this checkout to `~/.claude/agent-workflow` (the skills read `reference/` and run `bin/` through it). Every skill starts with `aw-`: type `/aw-` to list them. In a terminal it asks, and records the answers in `~/.claude/agent-workflow-settings.sh`:
 
-- **Models**, one per tier (default / strong / fast / heavy, see [Settings](#settings)): a Claude Code alias; Enter keeps the value shown. No Fable access: answer `opus` for heavy. Without prompts: `--models balanced|quality|budget`, or `--model-<tier> <id>`.
+- **Models**, one per tier (default / strong / fast / heavy, see [Settings](#settings)): a Claude Code alias; Enter keeps the value shown. Without prompts: `--models balanced|quality|budget`, or `--model-<tier> <id>`.
 - **Global rules**: the author's [global/CLAUDE.md](global/CLAUDE.md), off by default. The prompt prints one line per rule, with `needs:` where a rule names an optional skill. On: linked as `~/.claude/CLAUDE.md`, or one import line appended to your own (a backup is kept).
 
 A rerun without a terminal (or with `--yes`) keeps every recorded choice and never overwrites a real file where a link belongs. All flags, `--uninstall` among them: the header of [install.sh](install.sh). Edit skills in this repo only.
@@ -76,7 +76,7 @@ Two sourced bash files, read in this order (later wins): built-in defaults, the 
 | `WF_MODEL_DEFAULT` | `sonnet` | | normal workers, Design's tech check, the retro agent |
 | `WF_MODEL_FAST` | `haiku` | | mechanical subagents (`rg` audits, copy sweeps) |
 | `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, the root-cause subagent of a stuck lead |
-| `WF_MODEL_HEAVY` | `claude-fable-5-2` | Coord. | workers for a new feature, a bigger UI change, complex technical work |
+| `WF_MODEL_HEAVY` | `opus` | Coord. | workers for a new feature, a bigger UI change, complex technical work |
 | `WF_MAX_WORKERS` | `3` | Coord. | concurrent workers of one hand-off |
 | `WF_PORTS` | `3101-3105` | Coord. | one dev-server and E2E port per worker |
 | `WF_DIGEST_CAP` | `2h` | Coord. | how long the oldest unannounced decision request waits for the digest |

@@ -50,7 +50,7 @@ Every spec names its tier and a one-line reason (`--tier`). User decisions 2026-
 | Role | Tier (`settings.sh`; defaults) |
 | --- | --- |
 | Coordinator (the user's session; an Orca wave coordinator gets this tier) | strong (`WF_MODEL_STRONG`, opus) |
-| Lead or Design worker for a new feature, a bigger UI change (a new screen or flow; its Design variants count) or complex technical work (cross-cutting, risk area `WF_RISK_GLOBS`, size L) | heavy (`WF_MODEL_HEAVY`, claude-fable-5-2) |
+| Lead or Design worker for a new feature, a bigger UI change (a new screen or flow; its Design variants count) or complex technical work (cross-cutting, risk area `WF_RISK_GLOBS`, size L) | heavy (`WF_MODEL_HEAVY`, opus) |
 | Lead or Design worker otherwise; fix workers | default (`WF_MODEL_DEFAULT`, sonnet) |
 | Reviewer (route `reviewer`) and delta-review workers, also as the lead's helpers | strong |
 | Root-cause subagent inside a lead stuck > 15 min | strong, at most one per issue (the lead's own `Agent` call) |

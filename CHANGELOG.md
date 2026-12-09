@@ -9,6 +9,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ### Changed
 
+- The shipped heavy model tier (`WF_MODEL_HEAVY`) is `opus` instead of `claude-fable-5-2`: in the built-in defaults, the `balanced` and `quality` presets of `install.sh` and the docs. An existing install keeps the heavy model it recorded; `install.sh --model-heavy opus` changes it (#194).
 - `merge-pr.sh sweep` (and the sweep after a merge) also removes the worktree of a numbered branch that never became a PR head (an issue workspace whose PR came from another branch) once its issue is closed and it holds no commit off the default branch, and a lockfile that `npm install` rewrote (`WF_DIRTY_OK_GLOBS`) no longer keeps a finished worktree: it is discarded on removal and named in the output (#191).
 - A repeated `tandem push ... start`, or a second coordinator, no longer starts a second lead for an issue another Run of the repo already works: `next.sh`'s duplicate guard sees the Tasks of every Run (a Task whose spec names another repo does not count), and `docs/contract.md` now says Todo means "staged or handed, not started": only a push or a launch hands an issue over (#189).
 - `next.sh` keeps the spec and start receipt of every round: a stage that starts again for an issue writes `<n>-<stage>-<k>.spec` and `.receipt.json` instead of overwriting the first start's, so the final report can prove each Task's model (#190).

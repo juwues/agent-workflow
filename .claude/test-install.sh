@@ -43,7 +43,7 @@ check "fresh: checkout linked" '[ "$(readlink "$C/agent-workflow")" = "$ROOT" ]'
 eq "fresh: default model" "$(setting WF_MODEL_DEFAULT)" sonnet
 eq "fresh: strong model" "$(setting WF_MODEL_STRONG)" opus
 eq "fresh: fast model" "$(setting WF_MODEL_FAST)" haiku
-eq "fresh: heavy model" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+eq "fresh: heavy model" "$(setting WF_MODEL_HEAVY)" opus
 eq "fresh: dev off" "$(setting WF_INSTALL_DEV)" 0
 eq "fresh: rules off" "$(setting WF_INSTALL_GLOBAL_RULES)" off
 check "fresh: no CLAUDE.md" '[ ! -e "$C/CLAUDE.md" ]'
@@ -86,20 +86,22 @@ run --yes; eq "quality kept on rerun" "$(setting WF_MODEL_DEFAULT)" opus
 run --yes --models nope; eq "unknown preset: exit 2" "$?" 2
 run --yes --models custom; eq "custom is no preset (the terminal asks every tier): exit 2" "$?" 2
 new; run --yes --models budget; eq "budget: heavy maps to opus" "$(setting WF_MODEL_HEAVY)" opus
+new; run --yes --models balanced; eq "balanced: heavy maps to opus" "$(setting WF_MODEL_HEAVY)" opus
+new; run --yes --models quality; eq "quality: heavy maps to opus" "$(setting WF_MODEL_HEAVY)" opus
 
 # per-tier flags win over the preset; a rerun never overwrites a set tier; an install from before the heavy tier gets it
-new; run --yes --models quality --model-heavy opus --model-fast haiku
-eq "flag over preset: heavy" "$(setting WF_MODEL_HEAVY)" opus
+new; run --yes --models quality --model-heavy claude-fable-5-2 --model-fast haiku
+eq "flag over preset: heavy" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
 eq "flag over preset: fast" "$(setting WF_MODEL_FAST)" haiku
 eq "preset where no flag: default" "$(setting WF_MODEL_DEFAULT)" opus
-run --yes; eq "rerun keeps the flagged heavy tier" "$(setting WF_MODEL_HEAVY)" opus
+run --yes; eq "rerun keeps the flagged heavy tier" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
 run --yes --model-strong claude-opus-5-5; eq "one flag changes one tier" "$(setting WF_MODEL_STRONG)" claude-opus-5-5
-eq "one flag leaves the others" "$(setting WF_MODEL_HEAVY)" opus
+eq "one flag leaves the others" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
 run --yes --model-heavy 'op us'; eq "bad model id: exit 2" "$?" 2
-eq "bad model id: nothing changed" "$(setting WF_MODEL_HEAVY)" opus
+eq "bad model id: nothing changed" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
 new; printf 'WF_MODEL_DEFAULT=haiku\nWF_MODEL_STRONG=sonnet\nWF_MODEL_FAST=haiku\n' >"$C/agent-workflow-settings.sh"; run --yes
 eq "old install: tiers kept" "$(setting WF_MODEL_STRONG)" sonnet
-eq "old install: heavy added" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+eq "old install: heavy added" "$(setting WF_MODEL_HEAVY)" opus
 
 # global rules: link when there is no CLAUDE.md, import line into a real one
 new; run --yes --global-rules
@@ -308,11 +310,12 @@ eq "config dir under HOME: the import line is removed, the user's text stays" "$
 check "hook commands were found in the frontmatter" '[ -n "$(awk "/^---\$/{c++} c==1" "$ROOT/skills/aw-build/SKILL.md" | grep "agent-workflow/bin/guard.sh")" ]'
 
 # interactive answers: one per tier (default, strong, fast, heavy), then the global rules
-new; printf 'sonnet\nsonnet\n\nopus\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bash "$ROOT/install.sh" >"$T/out" 2>&1
+new; printf 'sonnet\nsonnet\n\nclaude-fable-5-2\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bash "$ROOT/install.sh" >"$T/out" 2>&1
 eq "interactive: strong answered" "$(setting WF_MODEL_STRONG)" sonnet
 eq "interactive: Enter takes the default (fast)" "$(setting WF_MODEL_FAST)" haiku
-eq "interactive: heavy answered" "$(setting WF_MODEL_HEAVY)" opus
-check "interactive: heavy prompt names the opus fallback" 'grep -q "heavy (.*no Fable access: opus) \[claude-fable-5-2\]" "$T/out"'
+eq "interactive: heavy answered with a model ID" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+check "interactive: heavy prompt offers the opus default" 'grep -q "heavy (.*) \[opus\]" "$T/out"'
+check "interactive: heavy prompt has no Fable hint" '! grep -qi "fable" "$T/out"'
 # the global-rules question: one summary line per rule of global/CLAUDE.md (global/rules.txt), `needs:` where a rule
 # names an optional skill; every heading has its line, no line is stale, and a rule naming an optional skill says so
 RULES_TXT="$ROOT/global/rules.txt"; OPTIONAL_SKILLS="ui-canvas impeccable harvesting-session-knowledge"
@@ -337,11 +340,11 @@ while IFS= read -r line; do
   check "rules.txt: '$h' is a heading of global/CLAUDE.md" 'grep -qxF -- "## $h" "$ROOT/global/CLAUDE.md"'
 done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$RULES_TXT")
 printf '\n\n\n\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bash "$ROOT/install.sh" >"$T/out" 2>&1
-check "interactive rerun shows the set value" 'grep -q "heavy (.*) \[opus\]" "$T/out"'
-eq "interactive rerun: Enter keeps it" "$(setting WF_MODEL_HEAVY)" opus
-printf '\n\n\n\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bash "$ROOT/install.sh" --model-heavy claude-fable-5-2 >"$T/out" 2>&1
+check "interactive rerun shows the set value" 'grep -q "heavy (.*) \[claude-fable-5-2\]" "$T/out"'
+eq "interactive rerun: Enter keeps it" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+printf '\n\n\n\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bash "$ROOT/install.sh" --model-heavy opus >"$T/out" 2>&1
 check "interactive: a flagged tier is not asked" '! grep -q "heavy (" "$T/out"'
-eq "interactive: the flag sets it" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+eq "interactive: the flag sets it" "$(setting WF_MODEL_HEAVY)" opus
 eq "interactive: rules off" "$(setting WF_INSTALL_GLOBAL_RULES)" off
 
 # the template copied as the settings file (no active model lines): Enter takes the defaults, uncommented
@@ -350,7 +353,7 @@ printf '\n\n\n\nn\n' | CLAUDE_CONFIG_DIR=$C PATH=$P AW_INSTALL_INTERACTIVE=1 bas
 eq "custom from the template: exit 0" "$rc" 0
 eq "custom from the template: default tier" "$(setting WF_MODEL_DEFAULT)" sonnet
 eq "custom from the template: fast tier" "$(setting WF_MODEL_FAST)" haiku
-eq "custom from the template: heavy tier" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+eq "custom from the template: heavy tier" "$(setting WF_MODEL_HEAVY)" opus
 eq "custom from the template: heavy written once" "$(grep -c 'WF_MODEL_HEAVY=' "$C/agent-workflow-settings.sh")" 1
 check "custom from the template: skills linked" '[ -L "$C/skills/aw-build" ]'
 
@@ -423,7 +426,10 @@ new; run --yes --model-strong claude-opus-5-5
 check "model ID on the strong tier: warned" 'grep -q "WF_MODEL_STRONG=claude-opus-5-5 is a full model ID" "$T/out"'
 new; run --yes --model-fast us.anthropic.claude-haiku-5-5-v1:0
 check "Bedrock-style model ID on the fast tier: warned" 'grep -q "WF_MODEL_FAST=us.anthropic.claude-haiku-5-5-v1:0 is a full model ID" "$T/out"'
-check "model ID on the heavy tier (the shipped default): no warning" '! grep -q "WF_MODEL_HEAVY=.* is a full model ID" "$T/out"'
+check "model ID on the heavy tier (none here): no warning" '! grep -q "WF_MODEL_HEAVY=.* is a full model ID" "$T/out"'
+new; run --yes --model-heavy claude-fable-5-2
+eq "model ID on the heavy tier: recorded" "$(setting WF_MODEL_HEAVY)" claude-fable-5-2
+check "model ID on the heavy tier: no warning" '! grep -q "WF_MODEL_HEAVY=.* is a full model ID" "$T/out"'
 
 # the installed revision is recorded on every install
 new; run --yes
