@@ -138,8 +138,10 @@ order (first match wins):
 
 The **status** is GitHub's native issue status. `bin/issue-status.sh` writes `In progress`, `In review` and `Backlog`
 by name, next to the phase label, best effort: a repo without statuses, or a call that fails, leaves the label as the
-only signal, and a status of Backlog, Todo or none says nothing about the phase. `Todo` means "handed to an agent, not
-started yet" and is written by the client that hands over, never here. `WF_PHASE_LABELS=off` stops the `phase:*` label
+only signal, and a status of Backlog, Todo or none says nothing about the phase. `Todo` means "staged or handed to an
+agent, not started yet": the client writes it, never this repo. A client may write it when a user stages an issue (a move
+into the Todo column); only a push or a launch (see "Push and launch") hands an issue over, so Todo alone starts nothing
+and no agent reads it. A client may repeat a `start` push, and the coordinator skips issues it already runs. `WF_PHASE_LABELS=off` stops the `phase:*` label
 writes once every client reads the status (the cut-over, steps in the [phase-label-cutover.md](phase-label-cutover.md)); `issue-status.sh cutover` moves the labels on open issues to statuses. In a repo where the switch is off a client must not expect `phase:*` labels: the status (and the lane `needs-design`) is the only phase signal there, while repos without statuses keep writing the labels. No string above changes, so no version bump.
 
 ## Coordination log
