@@ -1,6 +1,6 @@
 ---
 name: aw-ui-design
-description: UX design stage for a GitHub issue whose user-facing direction is open (label `needs-design`). Writes a brief, drafts structurally different variants, has their build cost and risk checked, shows them as a throwaway coded prototype with a variant switcher or as canvas sketches (desktop and mobile screenshots on the issue), iterates with the user, and records a UX decision in the issue body. Never writes production code.
+description: "UX design stage for a GitHub issue labelled `needs-design`: draft structurally different variants as a coded prototype or canvas sketches, iterate with the user and record a UX decision. Never writes production code."
 argument-hint: <issue-number>
 arguments: [issue]
 hooks:

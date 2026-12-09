@@ -1,6 +1,6 @@
 ---
 name: aw-specify
-description: "Specify stage for a GitHub issue (label `needs-spec`): turn a UX decision or a clear request into a ready-to-build spec (acceptance criteria, implementation notes, verification), choosing between technical approaches where the build is open. Rewrites the issue body and marks it `ready`. Never edits code and does not redesign the UX."
+description: "Specify stage for a GitHub issue labelled `needs-spec`: turn a UX decision or a clear request into a ready-to-build spec (ACs, approach, verification) and mark it `ready`. Never edits code."
 argument-hint: <issue-number>
 arguments: [issue]
 allowed-tools: Bash(gh issue view *) Bash(gh issue comment *) Bash(gh issue edit *) Bash(gh label create *) Bash(gh label list *) Bash(~/.claude/agent-workflow/bin/issue-status.sh *) Bash(~/.claude/agent-workflow/bin/decide.sh *)
