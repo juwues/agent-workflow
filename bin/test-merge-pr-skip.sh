@@ -36,7 +36,7 @@ fx_gh_stub <<'EOF' # PR-specific arms; repo view, actions/runs and the unhandled
   "pr view 7 --json headRefOid"*) git -C "$R/origin.git" rev-parse refs/heads/feat/7-x ;;
   "issue view 70 --json labels"*) : ;;
 EOF
-export R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0
+export R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0 MERGE_PR_CI_WAIT=0
 gd=$(git -C "$R/wt" rev-parse --absolute-git-dir)
 prep() { out=$(cd "$R/main" && bash "$DIR/merge-pr.sh" prep 7 2>&1); rc=$?; [ -z "${DBG:-}" ] || printf "%s\n--\n" "$out" >&2; }
 remote() { git -C "$R/origin.git" rev-parse refs/heads/feat/7-x; }
