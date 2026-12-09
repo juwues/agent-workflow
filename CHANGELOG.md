@@ -9,6 +9,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ### Changed
 
+- `merge-pr.sh sweep` (and the sweep after a merge) also removes the worktree of a numbered branch that never became a PR head (an issue workspace whose PR came from another branch) once its issue is closed and it holds no commit off the default branch, and a lockfile that `npm install` rewrote (`WF_DIRTY_OK_GLOBS`) no longer keeps a finished worktree: it is discarded on removal and named in the output (#191).
 - A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
 
 ## [2.6.0] - 2026-12-04
