@@ -56,11 +56,12 @@
 #        The hooks run with WF_KEEP_CWD = the caller's directory; WARN when it is gone afterwards.
 #   merge-pr.sh sweep [--dry-run]
 #        remove the worktrees and branches of finished work (sweep.sh has the rules): a <type>/<n>-* (or Orca's
-#        <gitUsername>/<type>-<n>-*) branch whose PR is merged or closed, a
+#        <gitUsername>/<type>-<n>-*) branch whose PR is merged or closed, or that never was a PR head while its issue
+#        is closed and it has no commit off the default branch, a
 #        proto/<n>-* branch whose issue is closed (after: also the merged PR's own branch, whatever its name); it also
 #        runs `proto-serve.sh prune` (prototype servers of issues that are closed or have left Design). Keeps, with
-#        the reason printed, the main checkout, the current directory, uncommitted or unpushed work and worktrees an
-#        Orca worker still uses.
+#        the reason printed, the main checkout, the current directory, uncommitted (other than WF_DIRTY_OK_GLOBS,
+#        discarded on removal) or unpushed work and worktrees an Orca worker still uses.
 #   -R <owner/repo> | --repo <owner/repo>, -C <dir> (anywhere on the line, as with gh)
 #        run as if started in a checkout of another repo (a cross-repo PR): its config, worktrees, main
 #        checkout, coordination logs and GitHub repo. -C names any checkout or worktree of it; -R alone finds one
