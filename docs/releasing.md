@@ -75,8 +75,8 @@ red, running or absent, an empty Unreleased section, an existing tag, and what t
    merges `main` (cleanly, without a conflict): `merge-pr.sh prep` refuses it then, and its fix moves the line back
    under `## [Unreleased]`.
 3. It commits `chore(release): vX.Y.Z`, pushes it to `main` and waits for its CI to turn green. A job GitHub dropped
-   from the queue without a runner (a runner-less cancel: cancelled, no runner, no steps, 10+ min queued, read from the
-   jobs API) is no test failure: the wait reruns that run once (`gh run rerun <run> --failed`, while it is on attempt 1)
+   from the queue without a runner (a runner-less cancel: cancelled, no runner, no steps, 10+ min queued, in a run that
+   concluded failure, read from the jobs API) is no test failure: the wait reruns that run once (`gh run rerun <run> --failed`, while it is on attempt 1)
    and goes on; dropped again, it stops and names the command. The check of HEAD before a cut names it the same way.
 4. It tags that commit `vX.Y.Z` (annotated), pushes the tag and creates the GitHub release with the section as notes.
    It prints the release URL.

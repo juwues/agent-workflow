@@ -12,7 +12,8 @@
 # It refuses (exit 1, every reason listed) on: a branch other than the default, a dirty tree (untracked files too), a
 # branch behind, ahead of or diverged from origin, CI on HEAD red, cancelled, still running or absent, an empty
 # Unreleased section, a tag that exists already, and whatever the repo's `wf_release_check` hook (.claude/issue-workflow.sh) refuses.
-# A runner-less cancel (a job GitHub dropped from the queue without a runner, lib.sh WF_RUNNERLESS_JQ, #207) is named as
+# A runner-less cancel (a job GitHub dropped from the queue without a runner, lib.sh WF_RUNNERLESS_JQ, in a run that
+# concluded failure, #207) is named as
 # such: the HEAD check refuses with the rerun command; the wait for the release commit's CI reruns the run once while it
 # is on attempt 1 (`gh run rerun <run> --failed`) and fails naming the command when it is dropped again.
 # A release that stopped half-way (CI red or cancelled on the release commit, a failed push) resumes on the next run:
@@ -33,7 +34,7 @@ DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 . "$DIR/lib.sh"
 
 dry=0 bump="" version="" date="" ci=1
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
@@ -65,7 +66,7 @@ refuse() { refusals="$refusals$1"$'\n'; }
 cl() { python3 -I "$DIR/changelog.py" "$@"; }
 
 ci_state() { # ci_state <sha>: green | red <runs> | cancelled <runs> | runnerless <id>:<attempt>[,…] <runs> | running | none | unreadable
-  local out base bad id att name jobs ids="" txt="" nb=0 nr=0
+  local out base bad id att concl name jobs ids="" txt="" nb=0 nr=0
   out=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$1&per_page=100" 2>/dev/null) &&
     jq -e '.workflow_runs | type == "array"' >/dev/null 2>&1 <<<"$out" || { echo unreadable; return; }
   # runs on the default branch only (a pull request run on the same sha does not count); the newest per workflow
@@ -83,11 +84,14 @@ ci_state() { # ci_state <sha>: green | red <runs> | cancelled <runs> | runnerles
   case "$base" in red* | cancelled*) ;; *) echo "$base"; return ;; esac
   # a failed run whose failing jobs (its latest attempt) are all runner-less cancels (#207, lib.sh WF_RUNNERLESS_JQ):
   # GitHub dropped them from the queue, no test failed. Every bad run must prove it; anything unread stays red/cancelled.
-  bad=$(jq -r --arg b "$default" "$sel | $badf"' | $bad[] | [(.id // ""), (.run_attempt // ""), (.name // "")] | @tsv' <<<"$out")
-  while IFS=$'\t' read -r id att name; do
-    [ -n "$id$att$name" ] || continue
+  # The run must conclude failure: a run cancelled by a newer push (concurrency group) or by hand is `cancelled`, and
+  # rerunning it would cancel the newer push's CI.
+  bad=$(jq -r --arg b "$default" "$sel | $badf"' | $bad[] | [(.id // ""), (.run_attempt // ""), (.conclusion // ""), (.name // "")] | @tsv' <<<"$out")
+  while IFS=$'\t' read -r id att concl name; do
+    [ -n "$id$att$concl$name" ] || continue
     nb=$((nb + 1))
     case "$id:$att" in *[!0-9:]* | :* | *:) break ;; esac
+    [ "$concl" = failure ] || break
     jobs=$(gh api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" 2>/dev/null) || break
     jq -e "$WF_RUNNERLESS_JQ"' .jobs | type == "array"
       and ([.[] | select((.conclusion // "") as $c | ["success", "skipped", "neutral"] | index($c) | not)]
@@ -253,6 +257,7 @@ if [ "$mode" != release ]; then
         none) [ "$waited" -lt "$ci_grace" ] ||
           fail "no CI run on ${rel_sha:0:7} after ${ci_grace}s (a workflow that skips CHANGELOG-only commits?): rerun release.sh --no-ci" ;;
       esac
+      case "$s" in runnerless*) r=${s#runnerless }; s="rerun of a runner-less cancel: ${r#* }" ;; esac
       [ "$waited" -lt "$ci_timeout" ] || fail "CI on ${rel_sha:0:7} not green after ${ci_timeout}s ($s): rerun release.sh to resume"
       sleep "$poll"; waited=$((waited + poll))
       [ "$poll" -gt 0 ] || waited=$((waited + 1))

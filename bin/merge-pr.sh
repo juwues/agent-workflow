@@ -44,7 +44,7 @@
 #        at least one check when a workflow runs on pull_request (HEAD's) or pull_request_target (the base's) (else exit 2
 #        WAIT); then reads the checks of the head it leaves (WF_REQUIRED_CHECKS): failed or cancelled = NOT READY (exit 1; a
 #        failed check of a head prep replaced is not read; a runner-less cancel, all failing checks Actions jobs GitHub
-#        dropped from the queue without a runner (lib.sh WF_RUNNERLESS_JQ, #207), is rerun once while its run is on
+#        dropped from the queue without a runner (lib.sh WF_RUNNERLESS_JQ, their run concluded failure, #207), is rerun once while its run is on
 #        attempt 1 (`gh run rerun <run> --failed`) and waited for; on attempt 2+, a refused rerun or WF_NO_WAIT_CI=1 it is
 #        NOT READY naming that command), pending or a required check not reported yet, or (without
 #        WF_REQUIRED_CHECKS) a workflow run of the head not completed = "WAIT #<pr>: CI pending: <names>" (exit 2, rerun
@@ -272,8 +272,8 @@ runnerless_gate() { # runnerless_gate <pr> <failed names>: called for ci_state's
   # All runner-less: a run whose newer attempt exists or is not completed (the check list lags a rerun) waits; WF_NO_WAIT_CI=1,
   # a run on attempt 2+ or a refused rerun: NOT READY naming the rerun command; else `gh run rerun <run> --failed` once
   # (attempt 1 only, so GitHub's run_attempt bounds it across calls) and WAIT for it. Exits 1 itself; returns 2 with gate_msg.
-  local pr=$1 out rows name bucket link slug run job jj rj jatt att st n=0 ok=0 runs="" key
-  local re='^https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)/job/([0-9]+)$' notready="" pending="" rerun="" err
+  local pr=$1 out rows name bucket link slug run job jj rj jatt att st concl n=0 ok=0 runs="" key
+  local re='^https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)/job/([0-9]+)$' notready="" pending="" rerun="" err nl=$'\n' tab=$'\t'
   out=$(gh pr checks "$pr" --json name,bucket,link 2>/dev/null)
   rows=$(jq -r --arg req "${WF_REQUIRED_CHECKS:-}" '
       ($req | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $r
@@ -288,34 +288,37 @@ runnerless_gate() { # runnerless_gate <pr> <failed names>: called for ci_state's
     jq -e "$WF_RUNNERLESS_JQ runnerless" <<<"$jj" >/dev/null 2>&1 || break
     rj=$(gh api "repos/$slug/actions/runs/$run" 2>/dev/null) || break
     jatt=$(jq -r '.run_attempt // ""' <<<"$jj" 2>/dev/null) att=$(jq -r '.run_attempt // ""' <<<"$rj" 2>/dev/null)
-    st=$(jq -r '.status // ""' <<<"$rj" 2>/dev/null)
+    st=$(jq -r '.status // ""' <<<"$rj" 2>/dev/null) concl=$(jq -r '.conclusion // ""' <<<"$rj" 2>/dev/null)
     case "$jatt:$att" in *[!0-9:]* | :* | *:) break ;; esac
+    # GitHub's drop leaves the run `failure`; a run cancelled by a newer push (concurrency group) or by hand is `cancelled`
+    # and is never rerun (that rerun would cancel the newer push's CI). A newer attempt's conclusion is not this job's.
+    [ "$st" != completed ] || [ "$att" != "$jatt" ] || [ "$concl" = failure ] || break
     ok=$((ok + 1)); key="$slug#$run"
     if [ "$st" != completed ] || [ "$att" -gt "$jatt" ]; then pending="$pending, $name (run $run)"
     elif [ "${WF_NO_WAIT_CI:-0}" = 1 ] || [ "$att" -ge 2 ]; then
-      notready="${notready}CI: $name cancelled without a runner (runner-less cancel, not a test failure; run $run, attempt $att): gh run rerun $run --failed -R $slug, then prep again\n"
+      notready="${notready}CI: $name cancelled without a runner (runner-less cancel, not a test failure; run $run, attempt $att): gh run rerun $run --failed -R $slug, then prep again$nl"
     else
       case " $RUNNERLESS_RERUN $runs " in
         *" $key "*) pending="$pending, $name (run $run)" ;;
-        *) runs="$runs $key"; rerun="$rerun$name\t$slug\t$run\n" ;;
+        *) runs="$runs $key"; rerun="$rerun$name$tab$slug$tab$run$nl" ;;
       esac
     fi
   done <<<"$rows"
   if [ "$n" = 0 ] || [ "$ok" != "$n" ]; then printf 'NOT READY #%s:\nCI: failed check(s):%s\n' "$pr" "$2"; exit 1; fi
   if [ "${WF_NO_WAIT_CI:-0}" = 1 ] && [ -n "$pending" ]; then # pending passes under WF_NO_WAIT_CI=1: a cancel never does
-    notready="${notready}CI: ${pending#, } cancelled without a runner, its rerun not done (runner-less cancel; WF_NO_WAIT_CI=1 waits for no rerun): rerun prep when it is done\n"
+    notready="${notready}CI: ${pending#, } cancelled without a runner, its rerun not done (runner-less cancel; WF_NO_WAIT_CI=1 waits for no rerun): rerun prep when it is done$nl"
   fi
-  [ -z "$notready" ] || { printf 'NOT READY #%s:\n%b' "$pr" "$notready"; exit 1; }
+  [ -z "$notready" ] || { printf 'NOT READY #%s:\n%s' "$pr" "$notready"; exit 1; }
   while IFS=$'\t' read -r name slug run; do
     [ -n "$name" ] || continue
     if err=$(gh run rerun "$run" --failed -R "$slug" 2>&1); then
       echo "$name got no runner (runner-less cancel, run $run): rerun started"
       RUNNERLESS_RERUN="$RUNNERLESS_RERUN $slug#$run"; pending="$pending, $name (run $run)"
     else
-      notready="${notready}CI: $name cancelled without a runner (runner-less cancel, not a test failure; run $run): its rerun was refused ($(printf '%s' "$err" | head -c 200 | tr '\n' ' ')): gh run rerun $run --failed -R $slug, then prep again\n"
+      notready="${notready}CI: $name cancelled without a runner (runner-less cancel, not a test failure; run $run): its rerun was refused ($(printf '%s' "$err" | head -c 200 | tr '\n' ' ')): gh run rerun $run --failed -R $slug, then prep again$nl"
     fi
-  done < <(printf '%b' "$rerun")
-  [ -z "$notready" ] || { printf 'NOT READY #%s:\n%b' "$pr" "$notready"; exit 1; }
+  done <<<"$rerun"
+  [ -z "$notready" ] || { printf 'NOT READY #%s:\n%s' "$pr" "$notready"; exit 1; }
   gate_msg=$(printf 'WAIT #%s: CI pending: rerun of %s after a runner-less cancel (rerun prep when it is done)' "$pr" "${pending#, }")
   return 2
 }

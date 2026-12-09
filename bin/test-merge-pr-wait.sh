@@ -141,7 +141,9 @@ sed -i.bak '$d' "$R/main/.claude/issue-workflow.sh"; rm -f "$R/main/.claude/issu
 L='https://github.com/acme/widgets/actions/runs/11/job/21'
 C='[{"name":"test","bucket":"cancel","link":"'$L'"}]'
 job() { printf '{"id":%s,"run_attempt":%s,"conclusion":"cancelled","runner_name":"","runner_id":0,"steps":[],"created_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}' "$1" "$2"; }
-run() { printf '{"id":11,"run_attempt":%s,"status":"%s"}\n' "$1" "$2"; }
+run() { # run <attempt> <status> [conclusion]: a completed run concludes failure (GitHub's drop) unless given
+  local c=${3:-}; [ -n "$c" ] || { [ "$2" = completed ] && c=failure || c=null; }; [ "$c" = null ] || c="\"$c\""
+  printf '{"id":11,"run_attempt":%s,"status":"%s","conclusion":%s}\n' "$1" "$2" "$c"; }
 rl() { job 21 1 >"$T/job-21"; run 1 completed >"$T/runq-11"; rm -f "$T/reruns" "$T/rerunfail"; } # the default: attempt 1, runner-less
 reruns() { [ -f "$T/reruns" ] && wc -l <"$T/reruns" | tr -d ' ' || echo 0; }
 old="CI: failed check(s): test"
@@ -173,6 +175,7 @@ eq "cancelled after 5 min in the queue (concurrency, by hand)" "$(notproven eval
 eq "no runner_name field" "$(notproven eval 'job 21 1 | jq -c "del(.runner_name)" >"$T/job-21"')" "1:0:1:0"
 eq "the job unreadable" "$(notproven rm -f "$T/job-21")" "1:0:1:0"
 eq "the run unreadable" "$(notproven rm -f "$T/runq-11")" "1:0:1:0"
+eq "the run itself cancelled (a newer push's concurrency group, by hand): no rerun" "$(notproven eval 'run 1 completed cancelled >"$T/runq-11"')" "1:0:1:0"
 rl; seq_ '[{"name":"test","bucket":"cancel","link":"https://ci.example.com/build/5"}]'; prep $W
 eq "a cancel of another app (no Actions job link)" "$rc:$(reruns):$(has '^CI: failed check\(s\): test$')" "1:0:1"
 rl; seq_ '[{"name":"test","bucket":"fail","link":"'$L'"}]'; prep $W
