@@ -13,6 +13,12 @@ fx_gh_stub <<'EOF'
   "api repos/{owner}/{repo}/actions/runs?head_sha="*)
     sha=${2#*head_sha=}; sha=${sha%%&*}
     if [ -f "$T/runs-$sha" ]; then cat "$T/runs-$sha"; exit 0; fi # raw JSON
+    # $T/runsq-<sha> (or $T/runsq-any for a sha without a ci-<sha> file): one fixture name per call, the last one stays
+    q=$T/runsq-$sha; [ -f "$q" ] || { [ ! -f "$T/ci-$sha" ] && q=$T/runsq-any; }
+    if [ -f "$q" ]; then
+      f=$(head -1 "$q"); [ "$(wc -l <"$q")" -le 1 ] || { tail -n +2 "$q" >"$q.t"; mv "$q.t" "$q"; }
+      cat "$T/fx-$f"; exit 0
+    fi
     c=$(cat "$T/ci-$sha" 2>/dev/null || cat "$T/ci" 2>/dev/null || echo success)
     case "$c" in
       none) echo '{"workflow_runs":[]}' ;;
@@ -20,6 +26,9 @@ fx_gh_stub <<'EOF'
       fail) echo "HTTP 502" >&2; exit 1 ;;
       *) printf '{"workflow_runs":[{"name":"test","status":"completed","conclusion":"%s"}]}\n' "$c" ;;
     esac ;;
+  "api repos/{owner}/{repo}/actions/runs/"*"/jobs"*) # $T/jobs-<run id>: the jobs of its latest attempt; none: unreadable
+    id=${2#*actions/runs/}; id=${id%%/*}; [ -f "$T/jobs-$id" ] || { echo "HTTP 404" >&2; exit 1; }; cat "$T/jobs-$id" ;;
+  "run rerun "*) [ ! -f "$T/rerunfail" ] || { echo "HTTP 403: run is already running" >&2; exit 1; }; echo "$3" >>"$T/reruns" ;;
   "api repos/{owner}/{repo} --jq .id") [ ! -f "$T/relfail" ] || { echo "HTTP 404" >&2; exit 1; }; echo 1 ;; # $T/relfail: unreadable
   "release view "*) [ -f "$T/released/$3" ] || { echo "release not found" >&2; exit 1; }; echo "https://github.com/acme/widgets/releases/tag/$3" ;;
   "release create "*)
@@ -288,5 +297,56 @@ rm "$T/released/v2.0.0"
 (cd "$R/main" && printf '## [Unreleased]\n\n### Fixed\n\n- later\n\n%s' "$(sed 1,4d CHANGELOG.md)" >CHANGELOG.md && git commit -qam later && git push -q origin main)
 rm "$T/ci"
 eq "release first, then the cut" "$(rel | tail -1 | cut -d' ' -f1-3):$(rel --dry-run | first | cut -d' ' -f2-4)" "release.sh: released v2.0.0:v2.0.0 -> v2.0.1"
+
+# --- a runner-less cancel (#207): GitHub dropped a job from the queue without a runner; proven by the jobs API only
+J_OK='{"name":"test (ubuntu-latest)","conclusion":"success","runner_name":"GitHub Actions 1","steps":[{"name":"x"}],"created_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:04:00Z"}'
+J_RL='{"name":"test (macos-latest)","conclusion":"cancelled","runner_name":"","runner_id":0,"steps":[],"created_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}'
+jobs() { local IFS=,; printf '{"total_count":%s,"jobs":[%s]}' $# "$*" >"$T/jobs-7"; }
+run7() { printf '{"workflow_runs":[{"id":7,"run_attempt":%s,"workflow_id":1,"event":"push","name":"test","status":"%s","conclusion":%s,"created_at":"2026-01-01T10:00:00Z"}]}' "$1" "$2" "$3"; }
+run7 1 completed '"failure"' >"$T/fx-rl1"; run7 2 completed '"failure"' >"$T/fx-rl2"
+run7 2 queued null >"$T/fx-run"; run7 2 completed '"success"' >"$T/fx-ok"
+new_repo "$CL" v1.2.3
+h=$(git -C "$R/main" rev-parse HEAD); cp "$T/fx-rl1" "$T/runs-$h"; jobs "$J_OK" "$J_RL"
+eq "HEAD: a runner-less cancel is named, with the rerun command" "$(refused)" "CI on HEAD ${h:0:7} was dropped by GitHub before a runner took it (test: cancelled without a runner (run 7, attempt 1); a runner-less cancel, not a test failure): gh run rerun 7 --failed, then release.sh when it is green"
+eq "HEAD: the check reruns nothing" "$(cat "$T/reruns" 2>/dev/null)" ""
+red7="CI is red on HEAD ${h:0:7}: test: failure (run 7)"
+jobs "$J_OK" "$(jq -c '.completed_at = "2026-01-01T10:05:00Z"' <<<"$J_RL")"; eq "cancelled after 5 min in the queue: red" "$(refused)" "$red7"
+jobs "$J_OK" "$(jq -c '.steps = [{"name":"x"}]' <<<"$J_RL")"; eq "a cancel with steps (a timeout): red" "$(refused)" "$red7"
+jobs "$J_OK" "$(jq -c '.runner_name = "GitHub Actions 2"' <<<"$J_RL")"; eq "a cancel with a runner: red" "$(refused)" "$red7"
+jobs "$J_OK" "$(jq -c 'del(.runner_name)' <<<"$J_RL")"; eq "no runner_name field: no proof, red" "$(refused)" "$red7"
+jobs "$J_OK" "$(jq -c 'del(.completed_at)' <<<"$J_RL")"; eq "no completed_at: no proof, red" "$(refused)" "$red7"
+jobs "$(jq -c '.conclusion = "failure"' <<<"$J_OK")" "$J_RL"; eq "a real failure next to it: red" "$(refused)" "$red7"
+jobs "$J_OK"; eq "no failing job at all: red" "$(refused)" "$red7"
+rm "$T/jobs-7"; eq "jobs unreadable: red" "$(refused)" "$red7"
+jobs "$J_OK" "$J_RL"
+printf '%s' '{"workflow_runs":[{"id":7,"run_attempt":1,"workflow_id":1,"event":"push","name":"test","status":"completed","conclusion":"failure","created_at":"2026-01-01T10:00:00Z"},{"id":8,"run_attempt":1,"workflow_id":2,"event":"push","name":"lint","status":"completed","conclusion":"failure","created_at":"2026-01-01T10:00:00Z"}]}' >"$T/runs-$h"
+printf '{"jobs":[%s]}' "$(jq -c '.conclusion = "failure" | .runner_name = "r" | .steps = [{}]' <<<"$J_OK")" >"$T/jobs-8"
+eq "one runner-less run, one red run: red" "$(refused)" "CI is red on HEAD ${h:0:7}: test: failure (run 7), lint: failure (run 8)"
+rm "$T/runs-$h"
+
+# the wait for CI on the release commit: one rerun on attempt 1, then the rerun decides
+relcommit() { (cd "$R/main" && python3 "$DIR/changelog.py" cut CHANGELOG.md 2.0.0 2026-01-02 && git commit -qam "chore(release): v2.0.0" && git push -q origin main); git -C "$R/main" rev-parse HEAD; }
+new_repo "$CL" v1.2.3; rm -f "$T/reruns"; relc=$(relcommit)
+printf '%s\n' rl1 rl1 run ok >"$T/runsq-$relc"
+out=$(rel)
+eq "resume: rerun once (the lagging runs list reruns nothing), then tag and release" "$(printf '%s\n' "$out" | grep -c 'rerun started'):$(cat "$T/reruns"):$(git -C "$R/origin.git" tag -l v2.0.0):$(printf '%s\n' "$out" | tail -1 | cut -d' ' -f1-3)" "1:7:v2.0.0:release.sh: released v2.0.0"
+eq "the rerun line" "$(printf '%s\n' "$out" | grep 'rerun started')" "release.sh: run 7 on ${relc:0:7} got no runner (runner-less cancel): rerun started"
+new_repo "$CL" v1.2.3; rm -f "$T/reruns"; relc=$(relcommit)
+printf '%s\n' rl1 run rl2 >"$T/runsq-$relc"
+out=$(rel); rc=$?
+eq "dropped again on attempt 2: exit 1, no tag, one rerun" "$rc:$(git -C "$R/origin.git" tag -l v2.0.0):$(cat "$T/reruns")" "1::7"
+eq "dropped again: the message" "$(printf '%s\n' "$out" | tail -1)" "release.sh: CI on ${relc:0:7} was dropped by GitHub before a runner took it again (test: cancelled without a runner (run 7, attempt 2); a runner-less cancel, not a test failure): no tag created. Re-run it (gh run rerun 7 --failed), then release.sh: it resumes while HEAD is still ${relc:0:7}"
+rm -f "$T/reruns"; printf '%s\n' rl2 >"$T/runsq-$relc"
+eq "resume on attempt 2: no rerun, exit 1" "$(rel >/dev/null; echo $?):$(cat "$T/reruns" 2>/dev/null)" "1:"
+printf '%s\n' rl1 >"$T/runsq-$relc"; touch "$T/rerunfail"
+out=$(rel); rc=$?; rm "$T/rerunfail"
+eq "a refused rerun: exit 1, no tag, named" "$rc:$(git -C "$R/origin.git" tag -l v2.0.0):$(printf '%s\n' "$out" | tail -1 | grep -c 'its rerun was refused (HTTP 403: run is already running')" "1::1"
+printf '%s\n' rl1 ok >"$T/runsq-$relc"
+eq "resume after that: rerun, green, released" "$(rel | tail -1 | cut -d' ' -f1-3):$(git -C "$R/origin.git" tag -l v2.0.0)" "release.sh: released v2.0.0:v2.0.0"
+# a cut: HEAD green, the new release commit gets a runner-less cancel
+new_repo "$CL" v1.2.3; rm -f "$T/reruns"; echo success >"$T/ci-$(git -C "$R/main" rev-parse HEAD)"
+printf '%s\n' rl1 ok >"$T/runsq-any"
+eq "cut: rerun once, then tag and release" "$(rel | tail -1 | cut -d' ' -f1-3):$(cat "$T/reruns"):$(git -C "$R/origin.git" tag -l v2.0.0)" "release.sh: released v2.0.0:7:v2.0.0"
+rm -f "$T/runsq-any"
 
 fx_done release

@@ -41,7 +41,13 @@ fx_gh_stub <<'EOF'
       NONE) echo "no checks reported on the 'feat/7-x' branch" >&2; exit 1 ;;
       BAD) echo "HTTP 502" >&2; exit 1 ;;
     esac
-    if [ "$*" = "pr checks 7 --json name,workflow" ]; then jq -c '[.[] | {name, workflow: "t"}]' <<<"$l"; else printf '%s\n' "$l"; fi ;;
+    if [ "$*" = "pr checks 7 --json name,workflow" ]; then jq -c '[.[] | {name, workflow: "t"}]' <<<"$l"; else printf '%s\n' "$l" | tee "$T/ck-last"; fi ;;
+  "pr checks 7 --json name,bucket,link") cat "$T/ck-last" ;; # the answer the bucket read just gave (#207: it carries the links)
+  "api repos/acme/widgets/actions/jobs/"*) f=$T/job-${2##*/}; [ -f "$f" ] || { echo "HTTP 404" >&2; exit 1; }; cat "$f" ;;
+  "api repos/acme/widgets/actions/runs/"*) # $T/runq-<id>: one run JSON per line per call, the last one stays
+    q=$T/runq-${2##*/}; [ -f "$q" ] || { echo "HTTP 404" >&2; exit 1; }
+    head -1 "$q"; [ "$(wc -l <"$q")" -le 1 ] || { tail -n +2 "$q" >"$q.t"; mv "$q.t" "$q"; } ;;
+  "run rerun "*) [ ! -f "$T/rerunfail" ] || { echo "HTTP 403: This workflow is already running" >&2; exit 1; }; echo "$*" >>"$T/reruns" ;;
   "pr view 7 --json files"*) printf 'b\t1\t0\n' ;;
   "pr diff 7 --name-only") echo b ;;
   "pr view 7 --json headRefOid"*)
@@ -54,7 +60,7 @@ export R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0
 prep() { : >"$T/gh.log"; out=$(cd "$R/main" && env "$@" bash "$DIR/merge-pr.sh" prep 7 2>&1); rc=$?; [ -z "${DBG:-}" ] || printf '%s\n--\n' "$out" >&2; }
 has() { printf '%s\n' "$out" | grep -cE -- "$1"; }
 # how often the gate read the checks (prep's fail-closed read before the merge not counted)
-reads() { echo $(($(grep -c 'pr checks 7 --json name,bucket' "$T/gh.log") - 1)); }
+reads() { echo $(($(grep -c 'pr checks 7 --json name,bucket$' "$T/gh.log") - 1)); }
 seq_() { printf '%s\n' '[]' "$@" >"$T/ckseq"; } # the first answer is for that read before the merge
 P='[{"name":"test","bucket":"pending"}]'; P2='[{"name":"test","bucket":"pending"},{"name":"lint","bucket":"pending"}]'
 OK='[{"name":"test","bucket":"pass"}]'; KO='[{"name":"test","bucket":"fail"}]'
@@ -129,5 +135,62 @@ echo 'WF_REQUIRED_CHECKS="lint test"' >>"$R/main/.claude/issue-workflow.sh"
 seq_ '[{"name":"lint","bucket":"pass"},{"name":"test","bucket":"pending"}]'; prep $W
 eq "space-separated required list: NOT READY at once" "$rc:$(has '^NOT READY #7'):$(reads)" "1:1:1"
 sed -i.bak '$d' "$R/main/.claude/issue-workflow.sh"; rm -f "$R/main/.claude/issue-workflow.sh.bak"
+
+# 12. a runner-less cancel (#207): GitHub dropped the job from the queue without a runner; proven by the jobs API only.
+# Inside the wait prep reruns its run once (attempt 1) and waits for the rerun; anything unproven stays NOT READY.
+L='https://github.com/acme/widgets/actions/runs/11/job/21'
+C='[{"name":"test","bucket":"cancel","link":"'$L'"}]'
+job() { printf '{"id":%s,"run_attempt":%s,"conclusion":"cancelled","runner_name":"","runner_id":0,"steps":[],"created_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}' "$1" "$2"; }
+run() { printf '{"id":11,"run_attempt":%s,"status":"%s"}\n' "$1" "$2"; }
+rl() { job 21 1 >"$T/job-21"; run 1 completed >"$T/runq-11"; rm -f "$T/reruns" "$T/rerunfail"; } # the default: attempt 1, runner-less
+reruns() { [ -f "$T/reruns" ] && wc -l <"$T/reruns" | tr -d ' ' || echo 0; }
+old="CI: failed check(s): test"
+rl; seq_ "$C" "$P" "$OK"; prep $W
+eq "runner-less cancel: rerun once, wait, ready" "$rc:$(reruns):$(cat "$T/reruns"):$(has '^ready:')" "0:1:run rerun 11 --failed -R acme/widgets:1"
+eq "... the rerun line" "$(has '^test got no runner \(runner-less cancel, run 11\): rerun started$')" 1
+eq "... the wait names the rerun" "$(has '^waiting up to 1 min for CI on [0-9a-f]{7}: CI pending: rerun of test \(run 11\) after a runner-less cancel')" 1
+rl; seq_ "$C" "$KO"; prep $W
+eq "the rerun fails for real: NOT READY" "$rc:$(reruns):$(has "^$(printf '%s' "$old" | sed 's/[()]/\\&/g')\$")" "1:1:1"
+rl; printf '%s\n%s\n' "$(run 1 completed)" "$(run 2 queued)" >"$T/runq-11"; seq_ "$C" "$C" "$OK"; prep $W
+eq "the check list lags, the run shows attempt 2 queued: wait, no second rerun" "$rc:$(reruns):$(has '^ready:')" "0:1:1"
+rl; seq_ "$C" "$C" "$OK"; prep $W
+eq "the check list and the run lag (attempt 1 still): no second rerun in the same call" "$rc:$(reruns):$(has '^ready:')" "0:1:1"
+rl; job 23 2 >"$T/job-23"; run 2 completed >"$T/runq-11"
+seq_ '[{"name":"test","bucket":"cancel","link":"https://github.com/acme/widgets/actions/runs/11/job/23"}]'; prep $W
+eq "attempt 2 (dropped again, or rerun by hand): NOT READY with the command, no rerun" "$rc:$(reruns):$(has '^CI: test cancelled without a runner \(runner-less cancel, not a test failure; run 11, attempt 2\): gh run rerun 11 --failed -R acme/widgets, then prep again$')" "1:0:1"
+rl; printf '%s\n%s\n' "$(run 1 completed)" "$(run 2 completed)" >"$T/runq-11"
+seq_ "$C" "$P" '[{"name":"test","bucket":"cancel","link":"https://github.com/acme/widgets/actions/runs/11/job/23"}]'; prep $W
+eq "rerun, then dropped again: one rerun, then NOT READY" "$rc:$(reruns):$(has 'attempt 2\): gh run rerun 11')" "1:1:1"
+rl; touch "$T/rerunfail"; seq_ "$C"; prep $W
+eq "a refused rerun: NOT READY naming gh's error and the command" "$rc:$(has '^CI: test cancelled without a runner \(runner-less cancel, not a test failure; run 11\): its rerun was refused \(HTTP 403: This workflow is already running\): gh run rerun 11 --failed -R acme/widgets, then prep again$')" "1:1"
+rl; seq_ "$C" "$OK"; prep MERGE_PR_CI_WAIT=0
+eq "budget 0: rerun, then WAIT at once" "$rc:$(reruns):$(has '^WAIT #7: CI pending: rerun of test \(run 11\) after a runner-less cancel \(rerun prep when it is done\)$')" "2:1:1"
+# not proven: NOT READY exactly as before, nothing rerun
+notproven() { rl; "$@"; seq_ "$C" "$OK"; prep $W; echo "$rc:$(reruns):$(has '^CI: failed check\(s\): test$'):$(has 'runner-less')"; }
+eq "a cancel with steps (a timeout, a cancel mid-run)" "$(notproven eval 'job 21 1 | jq -c ".steps = [{}]" >"$T/job-21"')" "1:0:1:0"
+eq "a cancel with a runner" "$(notproven eval 'job 21 1 | jq -c ".runner_name = \"GitHub Actions 3\"" >"$T/job-21"')" "1:0:1:0"
+eq "cancelled after 5 min in the queue (concurrency, by hand)" "$(notproven eval 'job 21 1 | jq -c ".completed_at = \"2026-01-01T10:05:00Z\"" >"$T/job-21"')" "1:0:1:0"
+eq "no runner_name field" "$(notproven eval 'job 21 1 | jq -c "del(.runner_name)" >"$T/job-21"')" "1:0:1:0"
+eq "the job unreadable" "$(notproven rm -f "$T/job-21")" "1:0:1:0"
+eq "the run unreadable" "$(notproven rm -f "$T/runq-11")" "1:0:1:0"
+rl; seq_ '[{"name":"test","bucket":"cancel","link":"https://ci.example.com/build/5"}]'; prep $W
+eq "a cancel of another app (no Actions job link)" "$rc:$(reruns):$(has '^CI: failed check\(s\): test$')" "1:0:1"
+rl; seq_ '[{"name":"test","bucket":"fail","link":"'$L'"}]'; prep $W
+eq "a real failure with an Actions link: no job read, no rerun" "$rc:$(reruns):$(grep -c 'actions/jobs' "$T/gh.log")" "1:0:0"
+rl; seq_ '[{"name":"test","bucket":"cancel","link":"'$L'"},{"name":"lint","bucket":"fail","link":"https://github.com/acme/widgets/actions/runs/12/job/22"}]'; prep $W
+eq "a runner-less cancel next to a real failure: NOT READY as before, no rerun" "$rc:$(reruns):$(has '^CI: failed check\(s\): test lint$')" "1:0:1"
+echo 'WF_NO_WAIT_CI=1' >>"$R/main/.claude/issue-workflow.sh"
+rl; seq_ "$C" "$OK"; prep $W
+eq "WF_NO_WAIT_CI=1: no rerun (pending would pass), NOT READY with the command" "$rc:$(reruns):$(has '^CI: test cancelled without a runner \(runner-less cancel, not a test failure; run 11, attempt 1\): gh run rerun 11 --failed -R acme/widgets, then prep again$'):$(has '^ready:')" "1:0:1:0"
+rl; run 2 queued >"$T/runq-11"; seq_ "$C" "$OK"; prep $W
+eq "WF_NO_WAIT_CI=1, a rerun in progress behind a lagging list: NOT READY, never a pass" "$rc:$(reruns):$(has 'its rerun not done'):$(has '^ready:')" "1:0:1:0"
+sed -i.bak '$d' "$R/main/.claude/issue-workflow.sh"; rm -f "$R/main/.claude/issue-workflow.sh.bak"
+echo 'WF_REQUIRED_CHECKS="test"' >>"$R/main/.claude/issue-workflow.sh"
+rl; seq_ '[{"name":"test","bucket":"cancel","link":"'$L'"},{"name":"lint","bucket":"fail","link":"https://github.com/acme/widgets/actions/runs/12/job/22"}]' "$OK"; prep $W
+eq "WF_REQUIRED_CHECKS: the required check's runner-less cancel is rerun, an optional failure ignored" "$rc:$(reruns):$(has '^ready:')" "0:1:1"
+echo 'WF_REQUIRED_CHECKS="lint"' >>"$R/main/.claude/issue-workflow.sh"
+rl; seq_ '[{"name":"test","bucket":"pass"},{"name":"lint","bucket":"cancel","link":"https://github.com/acme/widgets/actions/runs/12/job/22"}]'; prep $W
+eq "WF_REQUIRED_CHECKS: an unproven required cancel stays NOT READY" "$rc:$(reruns):$(has '^CI: failed check\(s\): lint$')" "1:0:1"
+sed -i.bak '$d' "$R/main/.claude/issue-workflow.sh"; sed -i.bak '$d' "$R/main/.claude/issue-workflow.sh"; rm -f "$R/main/.claude/issue-workflow.sh.bak"
 
 fx_done merge-pr-wait

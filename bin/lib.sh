@@ -280,3 +280,12 @@ wf_sprint_rows() { # wf_sprint_rows < tracker body: one `<n><TAB><state>` line p
       print cell "\t" st
     }'
 }
+
+# A jq definition `runnerless` for one job of GitHub's Actions jobs API (#207): GitHub dropped it from the queue without
+# ever giving it a runner. Positive proof only: conclusion cancelled, the runner_name field present and empty (or null),
+# steps an empty array, and completed 10+ min after it was created (GitHub's drop took 900 s; a job cancelled while
+# queued by a concurrency group or by hand has no runner and no steps either). A missing field or a date jq cannot read
+# is no proof. Used by merge-pr.sh prep and release.sh: a runner-less cancel is rerun once in their CI waits, never passed.
+WF_RUNNERLESS_JQ='def runnerless: type == "object" and .conclusion == "cancelled" and has("runner_name")
+  and ((.runner_name // "") == "") and (.steps | type == "array" and length == 0)
+  and ((try ((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) catch -1) >= 600);'
