@@ -1,6 +1,6 @@
 ---
 name: aw-coordinate
-description: Coordinate GitHub issues or ideas to merged PRs with supervised workers that design, specify, build and review. Use when the user hands off issues, says "orchestrate" or "hand off and supervise", or wants issues worked in parallel.
+description: Drive GitHub issues or ideas to merged PRs with supervised workers that design, specify, build and review. Use when the user hands off issues, says "orchestrate" or "hand off and supervise", or wants issues worked in parallel.
 argument-hint: <issue numbers | label query | free text> [interactive] [subagents]
 arguments: [input]
 allowed-tools: Bash(orca *) Bash(gh issue *) Bash(gh pr *) Bash(gh label *)

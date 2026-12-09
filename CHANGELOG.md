@@ -10,7 +10,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 ### Changed
 
 - A typed `/aw-build` runs on sonnet for that turn (its frontmatter `model:`), not on the session's model; a lead that calls it through the Skill tool keeps its tier, so hard builds on the heavy tier stay there. Its copy-pass and design-gate sub-agents name the default tier (#192).
-- The eight `aw-*` skill descriptions are 42% shorter (2,925 to 1,697 characters), so other skills keep their descriptions in Claude Code's skill list; `.claude/test-docs.sh` caps them at 240 characters each and 1,700 together (#193).
+- The eight `aw-*` skill descriptions are 42% shorter (2,925 to 1,689 characters), so other skills keep their descriptions in Claude Code's skill list; `.claude/test-docs.sh` caps them at 240 characters each and 1,700 together (#193).
 - A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
 
 ## [2.6.0] - 2026-12-04

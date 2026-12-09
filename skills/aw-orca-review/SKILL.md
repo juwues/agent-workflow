@@ -1,6 +1,6 @@
 ---
 name: aw-orca-review
-description: Review a newly installed Orca version (release notes, changelog) for effects on the agent-workflow skills and hooks; propose, apply and record the changes. Use after an Orca update or when asked to check one.
+description: Review a newly installed Orca version (release notes, changelog) for effects on agent-workflow's skills and hooks; propose, apply and record the changes. Run by hand after an Orca update or when asked to check one.
 argument-hint: "[skip]"
 ---
 
