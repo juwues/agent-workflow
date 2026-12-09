@@ -58,6 +58,8 @@ Every spec names its tier and a one-line reason (`--tier`). User decisions 2026-
 
 A batch takes its biggest issue's row. Another tier only when the user says so or a worker makes the case; you decide.
 
+A typed `/aw-build` runs that turn on sonnet (its frontmatter `model:`); a skill called through the Skill tool keeps the session's model, so a lead keeps its tier. A hard build in the user's own session: ask for it in words ("build #<n> with aw-build") or hand it to a heavy-tier lead.
+
 ## Decisions and the user
 
 Goal: few questions, one ping per batch, nothing waits that does not have to. The rules every stage shares are in `~/.claude/agent-workflow/reference/decisions.md`: one-way or two-way (with the default one-way list), how a record and a request are written, how an issue parks, and the Resume step each stage skill starts with. Read it; they apply to you and to every worker. Script: `~/.claude/agent-workflow/bin/decide.sh` (usage: run it without arguments). What only the coordinator does:

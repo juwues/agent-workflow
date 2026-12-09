@@ -1,6 +1,6 @@
 ---
 name: aw-inbox
-description: Use when GitHub issues labelled `inbox` (unsorted out-of-scope findings) pile up and need triage, when asked to "dispatch", "sort", "triage" or "clean up the inbox", or before an orchestration run that should include inbox items. Routes each one into a lane, merges, splits or closes it with evidence, or keeps it with a question. Works in any repo the user owns with a GitHub tracker. Never designs, specifies or edits code.
+description: Triage GitHub issues labelled `inbox` into lanes, or merge, split or close them with evidence. Use when asked to "triage", "sort", "dispatch" or "clean up the inbox", or before an orchestration run. Never edits code.
 argument-hint: "[issue numbers to limit the run] [delete]"
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh issue edit *) Bash(gh issue close *) Bash(gh issue create *) Bash(gh label list *) Bash(gh label create *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh repo view *) Bash(git log *) Bash(git grep *) Bash(git fetch *) Bash(git show *) Bash(~/.claude/agent-workflow/bin/issue-status.sh *) Bash(~/.claude/agent-workflow/bin/decide.sh *)
 hooks:

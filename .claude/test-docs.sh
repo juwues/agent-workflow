@@ -108,5 +108,24 @@ check "every optional-skill mention in skills/ and the coordination rules has '(
 check "the lint finds the mentions it guards" '[ "$(grep -rnE --include="*.md" -- "$OPT" skills reference/coordination.md | wc -l)" -ge 3 ]'
 check "no /wayfinder anywhere" '! grep -rnqi --exclude-dir=.git --exclude=test-generic.sh --exclude=test-docs.sh wayfinder .'
 
+# skill listing: Claude Code's always-loaded skill list has a budget, so the aw-* descriptions stay short (each at most
+# DESC_MAX characters, all together at most DESC_TOTAL, quotes counted); a typed /aw-build runs on the default tier
+DESC_MAX=240 DESC_TOTAL=1700
+desc_len() { awk '/^description:/{sub(/^description: */,""); print length($0); exit}' "$1"; }
+desc_over() { # desc_over <SKILL.md>...: one "<file> <length>" line per description over DESC_MAX
+  local f l; for f in "$@"; do l=$(desc_len "$f"); [ "${l:-0}" -le "$DESC_MAX" ] || echo "$f $l"; done
+}
+over=$(desc_over skills/aw-*/SKILL.md)
+check "every aw-* description is at most $DESC_MAX characters${over:+: $over}" '[ -z "$over" ]'
+total=0; for f in skills/aw-*/SKILL.md; do total=$((total + $(desc_len "$f"))); done
+check "the aw-* descriptions are at most $DESC_TOTAL characters together ($total)" '[ "$total" -le "$DESC_TOTAL" ]'
+FX=$(mktemp -d)
+printf -- '---\nname: x\ndescription: %s\n---\n' "$(printf 'a%.0s' $(seq 1 $((DESC_MAX + 1))))" >"$FX/long.md"
+printf -- '---\nname: x\ndescription: %s\n---\n' "$(printf 'a%.0s' $(seq 1 $DESC_MAX))" >"$FX/ok.md"
+check "the length check finds a description one character over" '[ "$(desc_over "$FX/long.md" "$FX/ok.md")" = "$FX/long.md $((DESC_MAX + 1))" ]'
+rm -rf "$FX"
+check "aw-build's frontmatter sets model: sonnet" 'sed -n "2,/^---$/p" skills/aw-build/SKILL.md | grep -qx "model: sonnet"'
+check "no skill runs in a forked context (its model would cap a heavy-tier lead)" '! grep -lx "context: fork" skills/*/SKILL.md'
+
 echo "docs: $((n - fail))/$n passed"
 [ "$fail" = 0 ]
