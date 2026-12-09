@@ -1232,7 +1232,7 @@ for TOOL in Bash Monitor; do
   expect 2 "$TOOL: pgrep -f in a substitution of the condition" 'while [ -n "$(pgrep -f vitest)" ]; do sleep 1; done'
   expect 2 "$TOOL: until with a backtick substitution" 'until [ -z "`pgrep -f vitest`" ]; do sleep 1; done'
   expect 2 "$TOOL: substitution in the loop body" 'while :; do n=$(pgrep -f vitest); [ -z "$n" ] && break; sleep 1; done'
-  for o in -fl -af -lf -fx --full "-f -l" "-u me -f" "-f -d , --" "-U 501 -fl" "--uid=501 -f" "--uid 501 -f"; do
+  for o in -fl -af -lf -fi --full "-O 5 -f" "--older=5 -f" "-f -l" "-u me -f" "-f -d , --" "-U 501 -fl" "--uid=501 -f" "--uid 501 -f"; do
     expect 2 "$TOOL: options $o" "while pgrep $o vitest >/dev/null; do sleep 1; done"
   done
   expect 2 "$TOOL: path to pgrep" 'while /usr/bin/pgrep -f vitest; do sleep 1; done'
@@ -1244,6 +1244,12 @@ for TOOL in Bash Monitor; do
   expect 2 "$TOOL: nested loop" 'for i in 1 2; do while pgrep -f vitest; do sleep 1; done; done'
   expect 2 "$TOOL: negated condition" 'while ! pgrep -f "vite" >/dev/null; do sleep 1; done'
   expect 0 "$TOOL: bracket pattern skips itself" "while pgrep -f '[n]ode server' >/dev/null; do sleep 1; done"
+  expect 0 "$TOOL: -x anchors the pattern to the whole command line" "while pgrep -fx 'node server.js' >/dev/null; do sleep 1; done"
+  expect 0 "$TOOL: --exact" "while pgrep --exact -f vitest; do sleep 1; done"
+  expect 2 "$TOOL: -x with a pattern that matches any line" "while pgrep -fx '.*vitest.*'; do sleep 1; done"
+  expect 0 "$TOOL: the value of -O is no pattern" "while pgrep -O 5 -f '[v]itest'; do sleep 1; done"
+  expect 0 "$TOOL: a POSIX class reads as pgrep reads it" "while pgrep -f 'node[[:space:]]server' >/dev/null; do sleep 1; done"
+  expect 2 "$TOOL: a POSIX class that matches the text" "while pgrep -f 'node[[:alpha:]]*' >/dev/null; do sleep 1; done"
   expect 0 "$TOOL: pgrep without -f" 'while pgrep -x node >/dev/null; do sleep 1; done'
   expect 0 "$TOOL: -f is the value of -d" 'while pgrep -d -f node; do sleep 1; done'
   expect 0 "$TOOL: pgrep -f outside a loop" 'pgrep -f vitest && echo up'
@@ -1264,6 +1270,9 @@ unset TOOL
 # the message names the pattern and the fixes
 out=$(jq -n '{tool_name:"Monitor",tool_input:{command:"until ! pgrep -f vitest; do sleep 2; done"}}' | bash "$DIR/guard.sh" 2>&1); n=$((n + 1))
 case "$out" in *"pgrep -f"*vitest*"[n]ode server"*) ;; *) fail=$((fail + 1)); echo "FAIL [pgrep-loop message] $out" ;; esac
+# a POSIX class gives no FutureWarning on stderr (review of #200)
+out=$(jq -n '{tool_name:"Bash",tool_input:{command:"while pgrep -f \"x[[:space:]]y\"; do sleep 1; done"}}' | bash "$DIR/guard.sh" 2>&1); rc=$?; n=$((n + 1))
+[ $rc = 0 ] && [ -z "$out" ] || { fail=$((fail + 1)); echo "FAIL [POSIX class quiet] got $rc: $out"; }
 # Monitor in its ws form (no command), and the other checks apply to a Monitor command too (D2 on #200)
 out=$(jq -n '{tool_name:"Monitor",tool_input:{ws:{url:"wss://x"},description:"d"}}' | bash "$DIR/guard.sh" 2>&1); rc=$?; n=$((n + 1))
 [ $rc = 0 ] && [ -z "$out" ] || { fail=$((fail + 1)); echo "FAIL [Monitor ws] got $rc: $out"; }

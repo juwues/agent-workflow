@@ -20,7 +20,7 @@
 #   6. No `pgrep -f <pattern>` in a while/until loop (condition, body, a $(..) of the condition, a nested bash -c) when the
 #      pattern matches the command text: a forked copy of the shell (macOS: a background job or pipeline stage; Linux procps:
 #      the shell itself) carries that text, so the wait may never end (#200). A pattern built at run time, one Python re cannot
-#      compile, `pgrep` without -f and a for loop pass.
+#      compile, `pgrep` without -f and a for loop pass; -x needs the pattern to match the whole text, -i ignores case.
 # One lexing path for every check: prep() (one quote-aware scan: `#` comments, heredoc bodies and line continuations
 # dropped, `$'..'` and `"$(..)"` normalised, `<<` in `$((..))` is a shift) feeds shlex; newlines separate commands. So text
 # quoted in a comment or heredoc body is never read as a command (#37), and an apostrophe there cannot unbalance the
@@ -601,11 +601,11 @@ def resolve(kv, env, cwd):  # a body file path the shell would open, or ("unreso
     p = expand(v, env)
     if p is not None and not os.path.isabs(p): p = os.path.join(cwd, p) if cwd is not None else None
     return (k, p) if p is not None and v != "-" else ("unresolved", v)
-PG_VAL = set("FGMNPUdgrstu")  # pgrep short options that take a value (macOS and procps); -c counts on procps, so it stays a flag
+PG_VAL = set("FGMNOPUdgrstu")  # pgrep short options that take a value (macOS and procps); -c counts on procps, so it stays a flag
 PG_LVAL = ("--delimiter", "--pgroup", "--group", "--parent", "--session", "--terminal", "--euid", "--uid", "--pidfile",
-           "--runstates", "--signal", "--ns", "--nslist", "--cgroup", "--env")
-def pgrep_full(a):  # the patterns of a `pgrep -f` call and its -i flag; None: no -f, or a help/version call that runs no match
-    full, icase, pats, i = False, False, [], 1
+           "--runstates", "--signal", "--ns", "--nslist", "--cgroup", "--env", "--older")
+def pgrep_full(a):  # (patterns, -i, -x) of a `pgrep -f` call; None: no -f, or a help/version call that runs no match
+    full, icase, exact, pats, i = False, False, False, [], 1
     while i < len(a):
         t = a[i]; i += 1
         if t == "--": pats += a[i:]; break
@@ -614,6 +614,7 @@ def pgrep_full(a):  # the patterns of a `pgrep -f` call and its -i flag; None: n
             if n in ("--help", "--version"): return None
             if n == "--full": full = True
             elif n == "--ignore-case": icase = True
+            elif n == "--exact": exact = True
             elif n in PG_LVAL and not eq: i += 1
         elif t.startswith("-") and len(t) > 1:
             for k in range(1, len(t)):
@@ -621,14 +622,23 @@ def pgrep_full(a):  # the patterns of a `pgrep -f` call and its -i flag; None: n
                 if c == "V": return None
                 if c == "f": full = True
                 elif c == "i": icase = True
+                elif c == "x": exact = True
                 elif c in PG_VAL:
                     if k == len(t) - 1: i += 1  # the value is the next word, else the rest of this one
                     break
         else: pats.append(t)  # GNU getopt permutes: options may follow the pattern (procps)
-    return (pats, icase) if full else None
-def self_match(p, icase):  # the pattern finds the command text a forked copy of the shell carries in its argv (#200)
+    return (pats, icase, exact) if full else None
+POSIX = {"alpha": "a-zA-Z", "digit": "0-9", "alnum": "a-zA-Z0-9", "upper": "A-Z", "lower": "a-z", "space": r"\s",
+         "blank": r" \t", "xdigit": "0-9A-Fa-f", "punct": r"!-/:-@\[-`{-~", "word": r"\w"}  # ERE bracket classes in Python re terms
+def self_match(p, icase, exact):  # the pattern finds the command text a forked copy of the shell carries in its argv (#200)
     if dyn(p): return False  # built at run time: cannot be told here
-    try: return re.search(p, cmd, re.I if icase else 0) is not None
+    p = re.sub(r"\[:(\w+):\]", lambda m: POSIX.get(m.group(1), m.group(0)), p)
+    import warnings
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a nested-set FutureWarning would reach stderr
+            # -x: the pattern must match the whole argv of the forked shell, which holds more than the command text alone
+            return (re.fullmatch if exact else re.search)(p, cmd, re.I if icase else 0) is not None
     except re.error: return False  # not a Python regex: fail open (pgrep reads ERE)
 def lead(raw):  # the reserved words a segment starts with: `do while`, `! until`, `for`
     out = []
@@ -681,7 +691,7 @@ def findings(segs, seps, env=None, cwd="", depth=0, loop=False):
         elif exe == "pgrep":
             r = pgrep_full(a) if in_loop else None
             for p in (r[0] if r else []):
-                if self_match(p, r[1]): yield "pgrep-loop\tnone\t-\t" + base64.b64encode(p.encode()).decode()
+                if self_match(p, r[1], r[2]): yield "pgrep-loop\tnone\t-\t" + base64.b64encode(p.encode()).decode()
         elif depth < 2 or strtool(a):  # bash -c, ksh -c with a script argument: the wrapped calls are checked as if written here (#96, #155)
             d = ps_dir(a) if exe in PWSH else None  # pwsh -WorkingDirectory DIR runs the script in DIR (#166)
             if d is not None:
