@@ -1,6 +1,6 @@
 ---
 name: aw-retro
-description: Use when a multi-step agent session or orchestration run ends (design, specify, build, review, longer debugging) and its friction ledgers should turn into workflow improvements, or when asked for a retro, "what slowed us down", "too many rules", or to converge, clean up or shrink skills, CLAUDE.md or the project profile.
+description: Use when an agent session or orchestration run ends and its friction ledgers should become workflow fixes, or when asked for a retro, "what slowed us down", "too many rules", or to shrink skills, CLAUDE.md or the profile.
 argument-hint: "[run_id | ledger dir | ledger file]"
 ---
 

@@ -1,8 +1,9 @@
 ---
 name: aw-build
-description: "Build stage for a GitHub issue with a confirmed spec (label `ready`): implement it on its own branch and worktree, verify it with tests and the project's design-quality gate, and open a PR that closes the issue. Never merges."
+description: "Build stage for a GitHub issue labelled `ready`: implement the spec on its own branch, verify it with tests and the design-quality gate, and open a PR that closes the issue. Never merges."
 argument-hint: <issue-number>
 arguments: [issue]
+model: sonnet
 allowed-tools: Bash(gh issue view *) Bash(gh issue comment *) Bash(gh issue edit *) Bash(gh label create *) Bash(gh pr list *) Bash(gh pr create *) Bash(~/.claude/agent-workflow/bin/issue-status.sh *) Bash(~/.claude/agent-workflow/bin/decide.sh *) Bash(git worktree *) Bash(git branch *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git add *) Bash(git commit *) Bash(git push *)
 hooks:
   PreToolUse:
@@ -48,7 +49,7 @@ For anything beyond a trivial change, write a short plan (files, order, tests) n
 2. Run the profile's "Pattern check" (when it has one) for every element you create or change: find the existing Pattern for its user job and decide reuse, align, diverge or new yourself, never asking. The record lines go into the PR body (step 7). A diverge reason is also a design reason: hand it to the profile's "Design feedback" flow.
 3. Build with the profile's "build" tool, passing the UX decision (or brief) and the ACs.
 4. If the spec leaves a look choice open, use the profile's "element look" tool with the user and record the choice for the PR.
-5. Copy (when the profile has a "Copy" section): implement the issue's `### UI copy` table verbatim. No table: once the change renders, run the profile's copy pass as one sub-agent (default tier) on the surface's copy inventory and screenshots, apply its table, and put the table into the PR body.
+5. Copy (when the profile has a "Copy" section): implement the issue's `### UI copy` table verbatim. No table: once the change renders, run the profile's copy pass as one sub-agent (`model:` the default tier, `bash ~/.claude/agent-workflow/bin/settings.sh get WF_MODEL_DEFAULT`) on the surface's copy inventory and screenshots, apply its table, and put the table into the PR body.
 
 **Non-UI issues**: implement normally, following the conventions in `CLAUDE.md`.
 
@@ -62,7 +63,7 @@ Run these and fix what they find:
    If the profile has an "Evals" section and the change touches what it measures: run its measure command before and after and put both results in the PR body (its regression rule says when it counts as worse).
 2. **UI only:**
    - Screenshots per the profile's "Screenshots" (all widths), saved under the scratchpad.
-   - The profile's design gate as soon as the change renders, before the first full E2E pass (its findings change the UI), then its "polish / detector". Pick the tier by the change, not the tool: a state, style or content change of an existing component (a status dot on a button, a colour, a label) is **light** and runs the profile's "gate (light)"; a new or restructured surface (a page, a dialog, a changed flow or layout) is **full** and runs the profile's "gate" (as an isolated sub-agent where one can be spawned, inline otherwise, and the PR body says which). Unsure which tier: full. A profile without "gate (light)" has one tier: "gate" for every change. The PR body gets one line, `Design gate: <full|light> · <why this tier> · <result>`; the profile's gate decides what runs, the brief never swaps it for another tool.
+   - The profile's design gate as soon as the change renders, before the first full E2E pass (its findings change the UI), then its "polish / detector". Pick the tier by the change, not the tool: a state, style or content change of an existing component (a status dot on a button, a colour, a label) is **light** and runs the profile's "gate (light)"; a new or restructured surface (a page, a dialog, a changed flow or layout) is **full** and runs the profile's "gate" (as an isolated sub-agent on the default tier where one can be spawned, inline otherwise, and the PR body says which). Unsure which tier: full. A profile without "gate (light)" has one tier: "gate" for every change. The PR body gets one line, `Design gate: <full|light> · <why this tier> · <result>`; the profile's gate decides what runs, the brief never swaps it for another tool.
    - The relevant E2E specs and visual baselines per the profile's "Verification" (and whatever it asks the PR body to name for the merge gate); E2E reads of stored state or the DOM after async work retry (a polling assertion), never a one-shot read. A new focus or timing assertion asserts that the state holds (not a one-frame window) and passes the profile's repeat-run command, 10 runs (30 for a flake proof), before the PR, and once on the production build (minified CSS and bundles differ from dev); the merge gate runs it under load.
 3. Before you call it done, check **each acceptance criterion** against evidence (command output, screenshot, test name); each behaviour entry under the spec's `Accepted trade-offs` and each `Hazards` entry gets a test too (it is spec, not an excuse). Do not tick a box you did not verify. Shipping something that differs from an AC (a width left out, a case dropped) updates the issue body's ACs or `## Decisions` in the same session, never leaves it to a follow-up round. An AC or hazard that names two things on screen together (a notice and a page, a dialog and a layout) is verified by one render with both present, at each profile width; checking each alone lets the combined case escape.
 
