@@ -7,7 +7,13 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$DIR/testkit.sh" # $T, isolation, pinned git, gh stub, eq, fx_done
 export WF_REPO=acme/widgets
 G=$T/g; mkdir -p "$G"
-cd "$T" || exit 1
+q() { git -c user.email=t@t -c user.name=t "$@"; }
+# a bare origin and a clone on main: the integration branch is `main-sprint` on origin (absent unless a case pushes it)
+git init -q --bare "$T/origin.git"; git clone -q "$T/origin.git" "$T/main" 2>/dev/null
+cd "$T/main" || exit 1
+q checkout -q -b main; echo a >a; q add a; q commit -qm one; q push -q -u origin main 2>/dev/null
+git remote set-head origin main >/dev/null 2>&1
+BASE=$(git rev-parse HEAD)
 
 fx_gh_stub <<'EOF2'
   "issue list --label sprint --state open --json number,body --limit 100") [ ! -f "$G/fail-list" ] || { echo "gh down" >&2; exit 1; }; cat "$G/list" ;;
@@ -27,7 +33,7 @@ body() {
   printf '\n| Issue | State | PRs |\n|---|---|---|\n'
   [ $# -eq 0 ] || printf '%s\n' "$@"
 }
-fresh() { rm -rf "$G"; mkdir -p "$G"; echo '[]' >"$G/prs"; rm -f "$T/gh.log"; rm -rf "$T/issue-logs"; }
+fresh() { git push -q origin :refs/heads/main-sprint 2>/dev/null; rm -rf "$G"; mkdir -p "$G"; echo '[]' >"$G/prs"; rm -f "$T/gh.log"; rm -rf "$T/issue-logs"; }
 add_tracker() { # add_tracker <n> <body file>
   jq -c --argjson n "$1" --rawfile b "$2" '. + [{number: $n, body: $b}]' <(cat "$G/list" 2>/dev/null || echo '[]') >"$G/list.t"; mv "$G/list.t" "$G/list"
 }
@@ -88,6 +94,26 @@ echo '[{"number":53,"baseRefName":"main","headRefName":"x","body":"see #9."}]' >
 run; has "open PR naming the tracker: kept" '^kept tracker #9: .*#53'
 echo '[{"number":54,"baseRefName":"main","headRefName":"x","body":"closes #100 and #109 and #1000"}]' >"$G/prs"
 run; has "a longer number is no mention: closed" '^closed tracker #9'
+
+# a state is compared whole: `dropped (reverted)` is no `dropped`
+fresh; echo '[]' >"$G/list"; body main-sprint '| #10 Alpha | passt | #11 |' '| #12 Beta | dropped (reverted) | #13 |' >"$T/b"; add_tracker 9 "$T/b"
+state 10 CLOSED; state 12 OPEN
+run; has "dropped plus words is a live member: kept" '^kept tracker #9: member #12 is OPEN'
+
+# the integration branch: ahead of the default branch = unhardened work, kept; contained or absent = closed
+tracker_closed() { fresh; echo '[]' >"$G/list"; body main-sprint '| #10 Alpha | passt | #11 |' >"$T/b"; add_tracker 9 "$T/b"; state 10 CLOSED; }
+tracker_closed; git push -q origin "$BASE:refs/heads/main-sprint" 2>/dev/null
+run; has "ib equal to the default branch: closed" '^closed tracker #9'
+tracker_closed; echo b >b; q add b; q commit -qm two; git push -q origin HEAD:refs/heads/main-sprint 2>/dev/null; q reset -q --hard "$BASE"
+run; has "ib ahead of the default branch: kept" '^kept tracker #9: origin/main-sprint holds commits origin/main lacks'; eq "ib ahead: nothing written" "$ACTS" ""
+q push -q origin HEAD:refs/heads/main 2>/dev/null; git fetch -q origin; q merge -q --ff-only origin/main-sprint 2>/dev/null
+q push -q origin main 2>/dev/null; tracker_closed; git push -q origin HEAD:refs/heads/main-sprint 2>/dev/null
+run; has "ib merged into the default branch (hardening PR from a branch off it): closed" '^closed tracker #9'
+tracker_closed
+run; has "ib absent: closed" '^closed tracker #9'
+tracker_closed; git push -q origin "HEAD:refs/heads/main-sprint" 2>/dev/null; git remote set-url origin "$T/nowhere.git"
+run; has "git fails: kept" '^kept tracker #9: cannot read origin'; eq "git fails: nothing written" "$ACTS" ""
+git remote set-url origin "$T/origin.git"
 
 # gh failures: kept, with the reason
 for f in view-10 prs; do

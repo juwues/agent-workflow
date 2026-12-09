@@ -613,6 +613,9 @@ eq "sprint member, tracker in the body: no sprint refusal" "$(printf '%s' "$out"
 sprintlist "$(tbody '`dropped`')"
 held eval 'echo sprint >"$T/ilabels"'
 eq "a dropped member needs no tracker line" "$(printf '%s' "$out" | grep -c 'its tracker')" 0
+sprintlist "$(tbody 'dropped (reverted)')"
+held eval 'echo sprint >"$T/ilabels"'
+eq "a state that only starts with dropped is not dropped: refused" "$rc:$(printf '%s' "$out" | grep -c 'its tracker #90')" "1:1"
 sprintlist "$(tbody passt)"
 held eval 'echo ready >"$T/ilabels"'
 : >"$T/gh.log"; held eval 'echo ready >"$T/ilabels"'

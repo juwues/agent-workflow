@@ -600,7 +600,7 @@ case "$cmd" in
       case " $(echo $ilabels) " in *" sprint "*)
         tl=$(gh issue list --label sprint --state open --json number,body --limit 100) || die "gh issue list --label sprint failed: cannot check the sprint tracker of #$n"
         for t in $(jq -r '.[] | select((.body // "") | test("^\\s*<!-- sprint-tracker -->")) | .number' <<<"$tl"); do
-          mst=$(jq -r --argjson t "$t" '.[] | select(.number == $t) | .body' <<<"$tl" | wf_sprint_rows | awk -v n="$n" '$1 == n { print "row " $2; exit }')
+          mst=$(jq -r --argjson t "$t" '.[] | select(.number == $t) | .body' <<<"$tl" | wf_sprint_rows | awk -F'\t' -v n="$n" '$1 == n { print "row " $2; exit }')
           # no row for #n here: not this tracker; a row that says `dropped` is a member the PR does not close
           [ -n "$mst" ] && [ "$mst" != "row dropped" ] || continue
           printf '%s\n' "$issues" | grep -qx "$t" || stop="$stop\nPR closes sprint member #$n but not its tracker #$t: add 'Closes #$t'"

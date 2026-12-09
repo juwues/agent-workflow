@@ -25,7 +25,7 @@
 # Also `proto-serve.sh prune`: stops the prototype servers of issues that are closed or have left Design;
 # a removed proto branch also loses its hosted preview (`proto-serve.sh unhost`).
 # Also `sprint-close.sh`: closes an open sprint tracker whose members are all closed or dropped and that no open PR
-# belongs to (a closing PR that did not name the tracker); `kept tracker #<n>: <reason>` for every one left open.
+# belongs to and whose integration branch holds nothing the default branch lacks (a closing PR that did not name the tracker); `kept tracker #<n>: <reason>` for every one left open.
 # Exit: 0 clean run, 1 something could not be checked or removed (the output says what), 64 usage.
 set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
