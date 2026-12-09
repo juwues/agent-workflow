@@ -57,7 +57,7 @@ export PATH="$T/bin:$GIT:$JQ:/usr/bin:/bin" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t
 # fresh fixture: bare origin + main checkout with one commit
 fixture() {
   rm -rf "$T/fx" "$STUB/gh/"* "$STUB/orca/"*; mkdir -p "$T/fx/wts"; : >"$STUB/orca/managed"
-  git init -q --bare "$T/fx/origin.git"; git clone -q "$T/fx/origin.git" "$T/fx/main" 2>/dev/null
+  git init -q --bare "$T/fx/origin.git"; git -C "$T/fx/origin.git" symbolic-ref HEAD refs/heads/main; git clone -q "$T/fx/origin.git" "$T/fx/main" 2>/dev/null
   export MAIN=$T/fx/main
   (cd "$MAIN" && q checkout -q -b main && echo a >a && q add a && q commit -qm init && q push -q -u origin main 2>/dev/null)
 }
@@ -373,6 +373,76 @@ fixture; wt chore/other-pr; prs chore/other-pr MERGED 52; wt chore/named-pr; prs
 sweep --pr 53
 has "--pr removes only PR <n>'s branch" "removed worktree .*chore_named-pr"
 eq "--pr other unnumbered worktree intact" "$(exists chore/other-pr):$(branch chore/other-pr)" "yes:yes"
+
+# --- #191: a numbered branch that never was a PR head is finished once its issue is closed, it has no commit off the
+# default branch and its tree is clean apart from WF_DIRTY_OK_GLOBS (a setup-rewritten lockfile, discarded on removal)
+# wt0 <branch> [push]: worktree on a new branch at main, no commit of its own
+wt0() { local d; d=$(dirof "$1"); git -C "$MAIN" worktree add -q -b "$1" "$d" main 2>/dev/null; [ "${2:-}" != push ] || git -C "$d" push -q -u origin "$1" 2>/dev/null; }
+closed() { echo CLOSED >"$STUB/gh/issue-$1"; }
+lock() { echo rewritten >>"$(dirof "$1")/package-lock.json"; }
+fixture
+(cd "$MAIN" && echo v1 >package-lock.json && q add package-lock.json && q commit -qm lock && q push -q 2>/dev/null)
+wt0 someone/feat-60-start; closed 60; managed someone/feat-60-start
+wt0 fix/61-start push; closed 61
+wt0 feat/62-open; echo OPEN >"$STUB/gh/issue-62"
+wt feat/63-pushed; closed 63
+wt fix/64-local local; closed 64
+wt0 feat/65-lock; closed 65; lock feat/65-lock
+wt0 fix/66-lock-more; closed 66; lock fix/66-lock-more; echo more >>"$(dirof fix/66-lock-more)/a"
+wt fix/68-merged-lock; prs fix/68-merged-lock MERGED 168; managed fix/68-merged-lock; lock fix/68-merged-lock
+wt proto/69-lock; closed 69; lock proto/69-lock
+wt0 chore/coordinator-ws; wt0 test/run-abc
+sweep --dry-run
+eq "#191 dry run: rc" "$RC" 0
+has "#191 dry run: no-PR closed issue would go" 'would remove worktree .*someone_feat-60-start \(no PR, issue #60 closed, no commits off main\)$'
+has "#191 dry run: names the file it would discard" 'would remove worktree .*feat_65-lock \(no PR, issue #65 closed, no commits off main; would discard package-lock.json\)$'
+has "#191 dry run: merged PR with a lockfile" 'would remove worktree .*fix_68-merged-lock \(PR #168 MERGED; would discard package-lock.json\)$'
+eq "#191 dry run: lockfile untouched" "$(tail -1 "$(dirof feat/65-lock)/package-lock.json")" rewritten
+eq "#191 dry run: nothing removed" "$(exists someone/feat-60-start):$(exists feat/65-lock):$(exists fix/68-merged-lock)" "yes:yes:yes"
+sweep
+eq "#191 run: rc" "$RC" 0
+has "#191 Orca-named start branch removed via orca" 'removed worktree .*someone_feat-60-start \(no PR, issue #60 closed, no commits off main, via orca\)$'
+has "#191 <type>/<n> start branch removed" 'removed worktree .*fix_61-start \(no PR, issue #61 closed, no commits off main\)$'
+eq "#191 removed: dirs and branches gone" "$(exists someone/feat-60-start):$(branch someone/feat-60-start):$(exists fix/61-start):$(branch fix/61-start)" "no:no:no:no"
+eq "#191 no-PR branch: its remote branch stays" "$(remote fix/61-start)" yes
+has "#191 open issue kept" 'kept .*feat_62-open \(feat/62-open\): no PR for this branch yet, issue #62 is OPEN$'
+has "#191 pushed commit off main kept" 'kept .*feat_63-pushed .*: no PR for this branch yet, 1 commit\(s\) not on main$'
+has "#191 local commit off main kept" 'kept .*fix_64-local .*: no PR for this branch yet, 1 commit\(s\) not on main$'
+has "#191 lockfile discarded on removal" 'removed worktree .*feat_65-lock \(no PR, issue #65 closed, no commits off main; discarded package-lock.json\)$'
+has "#191 lockfile plus another change kept" 'kept .*fix_66-lock-more .*: uncommitted or untracked changes$'
+eq "#191 kept: both changes survive" "$(tail -1 "$(dirof fix/66-lock-more)/package-lock.json"):$(tail -1 "$(dirof fix/66-lock-more)/a")" "rewritten:more"
+has "#191 merged PR with a lockfile removed via orca" 'removed worktree .*fix_68-merged-lock \(PR #168 MERGED; discarded package-lock.json, via orca\)$'
+has "#191 proto with a lockfile removed" 'removed worktree .*proto_69-lock \(issue #69 closed; discarded package-lock.json\)$'
+has "#191 unnumbered branch kept" 'kept .*chore_coordinator-ws .*: branch name is not'
+has "#191 unnumbered test-run branch kept" 'kept .*test_run-abc .*: branch name is not'
+for k in feat/62-open feat/63-pushed fix/64-local fix/66-lock-more chore/coordinator-ws test/run-abc; do
+  eq "#191 kept intact: $k" "$(exists "$k"):$(branch "$k")" "yes:yes"
+done
+eq "#191 gone: lockfile ones" "$(exists feat/65-lock):$(exists fix/68-merged-lock):$(exists proto/69-lock)" "no:no:no"
+
+# the issue lookup fails: kept, rc 1
+fixture; wt0 fix/70-x
+sweep; eq "#191 gh issue down: rc" "$RC" 1
+has "#191 gh issue down: kept" 'kept .*fix_70-x .*: no PR for this branch yet, cannot look up issue #70 \(gh failed\)$'
+eq "#191 gh issue down: intact" "$(exists fix/70-x)" yes
+# the default branch is unknown (no origin/HEAD, the remote's HEAD names no branch): kept, rc 1; origin/HEAD set: removed
+fixture; wt0 fix/71-x; closed 71; git -C "$T/fx/origin.git" symbolic-ref HEAD refs/heads/nope
+sweep; eq "#191 default branch unknown: rc" "$RC" 1
+has "#191 default branch unknown: kept" 'kept .*fix_71-x .*: no PR for this branch yet, default branch unknown$'
+git -C "$MAIN" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+sweep; eq "#191 origin/HEAD names it: removed" "$RC:$(exists fix/71-x)" "0:no"
+
+# WF_DIRTY_OK_GLOBS comes from the project's config: () keeps every change, (yarn.lock) allows that file only
+fixture; mkdir -p "$MAIN/.claude"; echo 'WF_DIRTY_OK_GLOBS=()' >"$MAIN/.claude/issue-workflow.sh"
+(cd "$MAIN" && echo v1 >package-lock.json && q add package-lock.json && q commit -qm lock && q push -q 2>/dev/null)
+wt fix/72-m; prs fix/72-m MERGED 172; lock fix/72-m
+sweep; has "#191 empty WF_DIRTY_OK_GLOBS: lockfile keeps" 'kept .*fix_72-m .*: uncommitted or untracked changes$'
+echo 'WF_DIRTY_OK_GLOBS=(yarn.lock)' >"$MAIN/.claude/issue-workflow.sh"
+wt fix/73-m; prs fix/73-m MERGED 173; echo y >"$(dirof fix/73-m)/yarn.lock"
+sweep
+has "#191 configured glob: package-lock.json no longer allowed" 'kept .*fix_72-m .*: uncommitted or untracked changes$'
+has "#191 configured glob: untracked yarn.lock discarded" 'removed worktree .*fix_73-m \(PR #173 MERGED; discarded yarn.lock\)$'
+eq "#191 configured glob: removed" "$(exists fix/73-m):$(branch fix/73-m)" "no:no"
 
 # --- prototype servers: a sweep stops the server of an issue that closed (proto-serve.sh prune), a dry run does not
 PS=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')

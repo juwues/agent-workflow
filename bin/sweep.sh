@@ -4,16 +4,20 @@
 #   sweep.sh [--dry-run] [--pr <n>] [--cwd <dir>]
 #
 # Finished work: a worktree on a `<type>/<n>-*` branch (type fix|feat|test|docs|chore; Orca's `<gitUsername>/<type>-<n>-*`
-# form too) whose PR is merged or closed, or on a `proto/<n>-*` branch whose issue <n> is closed; with --pr <n> also the
-# worktree on the head branch of merged PR <n>, whatever its name (a PR without an issue). Each one is removed through Orca
-# (`orca worktree rm --worktree path:<wt> --delete-branch`; plain `git worktree remove` + `git branch -d` when Orca
-# does not manage it), and the remote head branch of a merged PR is deleted when it still sits on the PR's head.
+# form too) whose PR is merged or closed, or that never was a PR head while issue <n> is closed and it has no commit off
+# the default branch (a starting point whose PR came from another branch, #191); on a `proto/<n>-*` branch whose issue
+# <n> is closed; with --pr <n> also the worktree on the head branch of merged PR <n>, whatever its name (a PR without an
+# issue). Each one is removed through Orca (`orca worktree rm --worktree path:<wt> --delete-branch`; plain
+# `git worktree remove` + `git branch -d` when Orca does not manage it), and the remote head branch of a merged PR is
+# deleted when it still sits on the PR's head.
 # One line per removal; every worktree kept gets a `kept <path> (<branch>): <reason>` line.
 # Never removed: the main checkout, the current directory (--cwd, default $PWD), a worktree with uncommitted or
-# untracked changes, commits that are on no remote branch and not in a merged PR, a locked worktree (Claude Code locks
-# its agents' worktrees: kept with an unlock hint, no failure), a worktree an unfinished Orca
-# worker uses (`orca orchestration worker-list`), an open PR, a branch that matches no finished-work pattern and is not
-# the head of the --pr PR.
+# untracked changes other than the project's WF_DIRTY_OK_GLOBS (setup-made, e.g. a lockfile `npm install` rewrote:
+# those are discarded on removal and named in its line, never a forced removal), commits that are on no remote branch
+# and not in a merged PR, a locked worktree (Claude Code locks its agents' worktrees: kept with an unlock hint, no
+# failure), a worktree an unfinished Orca worker uses (`orca orchestration worker-list`), an open PR, a branch that
+# matches no finished-work pattern and is not the head of the --pr PR (a coordinator workspace or a test run: nothing
+# proves it finished).
 # Whatever cannot be proven (gh, fetch, run-list or worker-list failing or unreadable) keeps the worktree.
 #   --dry-run  print what would be removed, change nothing
 #   --pr <n>   also clean up merged PR <n>: the worktree on its head branch whatever the branch is called (same keep
@@ -42,12 +46,17 @@ rp() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
 cwdp=$(rp "$cwd")
 main=$(wf_main_root); [ -n "$main" ] || die "not in a git repository"
 cd "$main" || die "cd $main failed"
+wf_load # the main checkout's config: WF_DIRTY_OK_GLOBS
 rc=0; removed=0; kept=0
 say_kept() { echo "kept $1 (${2:-detached}): $3"; kept=$((kept + 1)); }
 
 if ! git fetch -q --prune origin 2>/dev/null; then
   echo "sweep: git fetch failed: nothing removed (remote branches unknown)"; exit 1
 fi
+# the default branch (origin/HEAD, else the remote's HEAD), for branches that never were a PR head; empty = unknown
+defb=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) && defb=${defb#origin/} ||
+  defb=$(git ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2; exit }')
+[ -z "$defb" ] || git rev-parse -q --verify "refs/remotes/origin/$defb^{commit}" >/dev/null || defb=""
 
 # --pr <n>: the PR's head branch is finished work whatever its name, once the PR is merged. A fork's PR never names
 # a local branch (the same name can be unrelated work). Failing to read it only means no extra branch is recognised.
@@ -107,6 +116,31 @@ in_pr() { # in_pr <commit> <pr head oid>: the commit is the PR's head or part of
   git cat-file -e "$2^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$2" 2>/dev/null
 }
 
+dirty_split() { # dirty_split <wt>: sets $bad (changes that keep it) and $okp (WF_DIRTY_OK_GLOBS paths, discarded on
+  # removal), one path per line; tracked changes against HEAD (staged, deleted included) and untracked, not-ignored files
+  local p out
+  bad=""; okp=""
+  out=$(git -C "$1" -c core.quotePath=false diff --name-only --no-renames HEAD 2>/dev/null &&
+        git -C "$1" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null) || return 1
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if wf_match "$p" "${WF_DIRTY_OK_GLOBS[@]+"${WF_DIRTY_OK_GLOBS[@]}"}"; then okp="$okp$p
+"; else bad="$bad$p
+"; fi
+  done <<<"$out"
+}
+discard_ok() { # discard_ok <wt> <paths>: restore the allowed paths from HEAD (drop them when HEAD lacks them); 0 = clean now
+  local p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if git -C "$1" cat-file -e "HEAD:$p" 2>/dev/null; then git -C "$1" checkout -q HEAD -- "$p" 2>/dev/null || return 1
+    else git -C "$1" rm -q --cached --ignore-unmatch -- "$p" >/dev/null 2>&1; rm -f -- "$1/$p" || return 1; fi
+  done <<<"$2"
+  p=$(git -C "$1" status --porcelain 2>/dev/null) || return 1
+  [ -z "$p" ]
+}
+short() { awk 'NF { printf "%s%s", (k++ ? ", " : ""), $0 }' <<<"$1"; } # a path list on one line
+
 delete_remote() { # delete_remote <branch> <pr> <oid>: merged PR's head branch, only if it still is the PR's head
   local b=$1 n=$2 oid=$3 tip kids
   tip=$(git rev-parse -q --verify "refs/remotes/origin/$b") || return 0
@@ -129,7 +163,7 @@ delete_branch() { # delete_branch <branch> <why>: local branch, only called once
 
 handled=""
 sweep_one() { # sweep_one <path> <branch ref or empty> <flags> [<lock reason>]
-  local wt=$1 ref=$2 flags=$3 lockwhy=${4:-} b n kind st pn oid head unpushed why wtp info err
+  local wt=$1 ref=$2 flags=$3 lockwhy=${4:-} b n kind st pn oid head unpushed why wtp info err nopr=0 off bad okp disc=""
   b=${ref#refs/heads/}
   [ "$wt" = "$main" ] && { say_kept "$wt" "$b" "main checkout"; return; }
   case "$flags" in *prunable*) say_kept "$wt" "$b" "directory missing (git worktree prune)"; return ;; esac
@@ -147,18 +181,29 @@ sweep_one() { # sweep_one <path> <branch ref or empty> <flags> [<lock reason>]
   oid=""; pn=""
   if [ $kind = pr ]; then
     info=$(pr_info "$b") || { say_kept "$wt" "$b" "cannot look up the PR (gh failed)"; rc=1; return; }
-    [ -n "$info" ] || { say_kept "$wt" "$b" "no PR for this branch yet"; return; }
-    read -r st pn oid <<<"$info"
-    [ "$st" != OPEN ] || { say_kept "$wt" "$b" "PR #$pn is open"; return; }
+    if [ -n "$info" ]; then
+      read -r st pn oid <<<"$info"
+      [ "$st" != OPEN ] || { say_kept "$wt" "$b" "PR #$pn is open"; return; }
+    else # never a PR head (#191): finished only when it holds no commit off the default branch and issue <n> is closed
+      nopr=1
+      [ -n "$defb" ] || { say_kept "$wt" "$b" "no PR for this branch yet, default branch unknown"; rc=1; return; }
+      off=$(git -C "$wt" rev-list --count HEAD --not "refs/remotes/origin/$defb" 2>/dev/null) || { say_kept "$wt" "$b" "no PR for this branch yet, cannot compare with $defb"; rc=1; return; }
+      [ "$off" = 0 ] || { say_kept "$wt" "$b" "no PR for this branch yet, $off commit(s) not on $defb"; return; }
+      st=$(gh issue view "$n" --json state -q .state 2>/dev/null) || { say_kept "$wt" "$b" "no PR for this branch yet, cannot look up issue #$n (gh failed)"; rc=1; return; }
+      [ "$st" = CLOSED ] || { say_kept "$wt" "$b" "no PR for this branch yet, issue #$n is ${st:-not closed}"; return; }
+    fi
   else
     st=$(gh issue view "$n" --json state -q .state 2>/dev/null) || { say_kept "$wt" "$b" "cannot look up issue #$n (gh failed)"; rc=1; return; }
     [ "$st" = CLOSED ] || { say_kept "$wt" "$b" "issue #$n is ${st:-not closed}"; return; }
   fi
 
   # 2. keep rules
-  if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then say_kept "$wt" "$b" "uncommitted or untracked changes"; return; fi
+  dirty_split "$wt" || { say_kept "$wt" "$b" "cannot read its changes"; rc=1; return; }
+  [ -z "$bad" ] || { say_kept "$wt" "$b" "uncommitted or untracked changes"; return; }
   unpushed=$(git -C "$wt" rev-list --count HEAD --not --remotes 2>/dev/null) || { say_kept "$wt" "$b" "cannot compare with remote branches"; return; }
-  if [ "$st" = MERGED ]; then
+  if [ $nopr = 1 ]; then
+    : # proven above: no commit off the default branch
+  elif [ "$st" = MERGED ]; then
     in_pr "$head" "$oid" || { say_kept "$wt" "$b" "commits not in merged PR #$pn"; return; }
   elif [ $kind = pr ]; then # closed without merge
     { [ "$unpushed" = 0 ] && in_pr "$head" "$oid"; } || { say_kept "$wt" "$b" "commits on no remote branch or after PR #$pn closed"; return; }
@@ -177,24 +222,30 @@ sweep_one() { # sweep_one <path> <branch ref or empty> <flags> [<lock reason>]
   esac
 
   # 3. remove
-  if [ $kind = pr ]; then why="PR #$pn ${st}"; else why="issue #$n closed"; fi
+  if [ $nopr = 1 ]; then why="no PR, issue #$n closed, no commits off $defb"
+  elif [ $kind = pr ]; then why="PR #$pn ${st}"; else why="issue #$n closed"; fi
   [ "$st" = MERGED ] && handled="$handled $b "
   if [ $dry = 1 ]; then
-    echo "would remove worktree $wt ($why)"
+    echo "would remove worktree $wt ($why${okp:+; would discard $(short "$okp")})"
     [ "$st" = MERGED ] && delete_remote "$b" "$pn" "$oid"
     [ $kind = proto ] && echo "would remove the hosted preview of $b, if any"
     return
   fi
+  # the allowed setup-made files go first (never a forced removal): anything else changed since then keeps the worktree
+  if [ -n "$okp" ]; then
+    discard_ok "$wt" "$okp" || { say_kept "$wt" "$b" "uncommitted or untracked changes"; return; }
+    disc="; discarded $(short "$okp")"
+  fi
   if [ $have_orca = 1 ] && in_list "$wt" "$orca_wts"; then
     if err=$(orca worktree rm --worktree "path:$wt" --delete-branch 2>&1 >/dev/null); then
-      echo "removed worktree $wt ($why, via orca)"; removed=$((removed + 1))
+      echo "removed worktree $wt ($why$disc, via orca)"; removed=$((removed + 1))
       if git show-ref --verify -q "refs/heads/$b"; then delete_branch "$b" "$why"
       else echo "removed branch $b (via orca)"; removed=$((removed + 1)); fi
     else
       say_kept "$wt" "$b" "orca worktree rm failed: $(echo "$err" | head -1)"; rc=1; return
     fi
   elif err=$(git worktree remove "$wt" 2>&1); then
-    echo "removed worktree $wt ($why)"; removed=$((removed + 1))
+    echo "removed worktree $wt ($why$disc)"; removed=$((removed + 1))
     delete_branch "$b" "$why"
   else
     say_kept "$wt" "$b" "git worktree remove failed: $(echo "$err" | head -1)"; rc=1; return
