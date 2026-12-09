@@ -5,7 +5,7 @@ argument-hint: <issue-number>
 arguments: [issue]
 hooks:
   PreToolUse:
-    - matcher: Bash
+    - matcher: Bash|Monitor
       hooks:
         - type: command
           command: "\"$HOME\"/.claude/agent-workflow/bin/guard.sh"

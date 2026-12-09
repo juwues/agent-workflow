@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook (Bash), registered in the workflow skills' frontmatter. Turns three prose rules into checks:
+# PreToolUse hook (Bash and Monitor: both run a shell script), registered in the workflow skills' frontmatter. Turns prose rules into checks:
 #   1. `gh pr create`: body has `Closes #<n>`, `Part of #<n>` (partial PR) or `No-issue: <reason>` (all line-leading, the one
 #      rule of lib.sh wf_pr_links_issue that merge-pr.sh prep applies too) and the Claude Code attribution (WF_PR_ATTRIBUTION=off in the global
 #      settings file or the repo config drops the attribution check), and passes the project's wf_pr_body_check
@@ -17,6 +17,10 @@
 #      `||`, `|`, `&`, a newline; also inside `bash -c '…'`) is blocked, so the project gate hook sees the merge
 #      before `merge-pr.sh after` runs (aw-coordinate section 2). Preceding commands (`cd x && gh pr merge`)
 #      and a lone merge stay allowed; heredoc bodies and quoted text never count.
+#   6. No `pgrep -f <pattern>` in a while/until loop (condition, body, a $(..) of the condition, a nested bash -c) when the
+#      pattern matches the command text: a forked copy of the shell (macOS: a background job or pipeline stage; Linux procps:
+#      the shell itself) carries that text, so the wait may never end (#200). A pattern built at run time, one Python re cannot
+#      compile, `pgrep` without -f and a for loop pass.
 # One lexing path for every check: prep() (one quote-aware scan: `#` comments, heredoc bodies and line continuations
 # dropped, `$'..'` and `"$(..)"` normalised, `<<` in `$((..))` is a shift) feeds shlex; newlines separate commands. So text
 # quoted in a comment or heredoc body is never read as a command (#37), and an apostrophe there cannot unbalance the
@@ -57,7 +61,7 @@ DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
 input=$(cat)
 [ -n "$input" ] || exit 0
-cmd=$(printf '%s' "$input" | jq -r 'select(.tool_name == "Bash") | .tool_input.command // ""' 2>/dev/null)
+cmd=$(printf '%s' "$input" | jq -r 'select(.tool_name == "Bash" or .tool_name == "Monitor") | .tool_input.command // ""' 2>/dev/null) # Monitor runs a shell script too (#200)
 [ -n "$cmd" ] || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
@@ -65,7 +69,7 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
 # Cheap prefilter before parsing; loose on purpose: flags may sit before or after the command group (gh -R x pr create,
 # gh pr -R x create; #45) and across a backslash-newline continuation (newlines become spaces), the parse below decides.
 # pwsh / powershell always pass: -EncodedCommand hides the gh call in base64 (#166).
-printf '%s' "$cmd" | tr '\n' ' ' | grep -Eq 'gh +.*(pr|issue) +.*(create|new|edit|comment|merge)|orca +orchestration|pwsh|powershell' || exit 0
+printf '%s' "$cmd" | tr '\n' ' ' | grep -Eq 'gh +.*(pr|issue) +.*(create|new|edit|comment|merge)|orca +orchestration|pwsh|powershell|pgrep' || exit 0
 
 # Parse with shlex: one TSV line per finding: kind \t body-kind (file|inline|none) \t target repo (`-`: none given)
 # \t value (inline: base64). The value comes last: `read` merges empty tab fields.
@@ -597,13 +601,56 @@ def resolve(kv, env, cwd):  # a body file path the shell would open, or ("unreso
     p = expand(v, env)
     if p is not None and not os.path.isabs(p): p = os.path.join(cwd, p) if cwd is not None else None
     return (k, p) if p is not None and v != "-" else ("unresolved", v)
-def findings(segs, seps, env=None, cwd="", depth=0):
+PG_VAL = set("FGMNPUdgrstu")  # pgrep short options that take a value (macOS and procps); -c counts on procps, so it stays a flag
+PG_LVAL = ("--delimiter", "--pgroup", "--group", "--parent", "--session", "--terminal", "--euid", "--uid", "--pidfile",
+           "--runstates", "--signal", "--ns", "--nslist", "--cgroup", "--env")
+def pgrep_full(a):  # the patterns of a `pgrep -f` call and its -i flag; None: no -f, or a help/version call that runs no match
+    full, icase, pats, i = False, False, [], 1
+    while i < len(a):
+        t = a[i]; i += 1
+        if t == "--": pats += a[i:]; break
+        if t.startswith("--"):
+            n, eq, _ = t.partition("=")
+            if n in ("--help", "--version"): return None
+            if n == "--full": full = True
+            elif n == "--ignore-case": icase = True
+            elif n in PG_LVAL and not eq: i += 1
+        elif t.startswith("-") and len(t) > 1:
+            for k in range(1, len(t)):
+                c = t[k]
+                if c == "V": return None
+                if c == "f": full = True
+                elif c == "i": icase = True
+                elif c in PG_VAL:
+                    if k == len(t) - 1: i += 1  # the value is the next word, else the rest of this one
+                    break
+        else: pats.append(t)  # GNU getopt permutes: options may follow the pattern (procps)
+    return (pats, icase) if full else None
+def self_match(p, icase):  # the pattern finds the command text a forked copy of the shell carries in its argv (#200)
+    if dyn(p): return False  # built at run time: cannot be told here
+    try: return re.search(p, cmd, re.I if icase else 0) is not None
+    except re.error: return False  # not a Python regex: fail open (pgrep reads ERE)
+def lead(raw):  # the reserved words a segment starts with: `do while`, `! until`, `for`
+    out = []
+    for t in raw:
+        if t in KW or t in ("for", "select"): out.append(t)
+        if t not in KW: break
+    return out
+def findings(segs, seps, env=None, cwd="", depth=0, loop=False):
     env = {} if env is None else env
     if cwd == "":
         try: cwd = os.getcwd()
         except OSError: cwd = None  # the session cwd is gone: a relative body-file path is unresolvable
+    loops = []  # the open loops of this script: w (while/until) or f (for/select), closed by `done`
+    opens = [[w for w in lead(r) if w in ("while", "until", "for", "select")] for r in segs]
 
-    for raw, sep in zip(segs, seps):
+    for idx, (raw, sep) in enumerate(zip(segs, seps)):
+        loops += ["w" if w in ("while", "until") else "f" for w in opens[idx]]
+        # a $(..) in a while/until condition is hoisted before the loop as its own line (prep), with $() left in its place
+        hoisted = sep == NL and idx + 1 < len(segs) and any(w in ("while", "until") for w in opens[idx + 1]) \
+            and any("$()" in t for t in segs[idx + 1])
+        in_loop = loop or "w" in loops or hoisted
+        if raw[:1] == ["done"] and loops: loops.pop()
         call = Call(raw)
         s = call.words
         if call.bad: yield "unparsable\tnone\t-\t"  # an env -S string that does not split
@@ -631,6 +678,10 @@ def findings(segs, seps, env=None, cwd="", depth=0):
             yield "check-wait\tnone\t-\t"
         elif exe == "orca" and s[1:2] == ["orchestration"] and sep == "&" and s[2:3] == ["ask"]:
             yield "trailing-amp\tnone\t-\t"
+        elif exe == "pgrep":
+            r = pgrep_full(a) if in_loop else None
+            for p in (r[0] if r else []):
+                if self_match(p, r[1]): yield "pgrep-loop\tnone\t-\t" + base64.b64encode(p.encode()).decode()
         elif depth < 2 or strtool(a):  # bash -c, ksh -c with a script argument: the wrapped calls are checked as if written here (#96, #155)
             d = ps_dir(a) if exe in PWSH else None  # pwsh -WorkingDirectory DIR runs the script in DIR (#166)
             if d is not None:
@@ -641,7 +692,7 @@ def findings(segs, seps, env=None, cwd="", depth=0):
                 except ValueError:
                     if k == 0: yield "unparsable\tnone\t-\t"  # only the likeliest script warns: the other words of a loose shell may be plain arguments (an apostrophe in one)
                     continue
-                for f in findings(*inner, env=dict(env), cwd=here, depth=depth + (not strtool(a))): yield f  # a copy: the script sees the outer assignments and cwd
+                for f in findings(*inner, env=dict(env), cwd=here, depth=depth + (not strtool(a)), loop=in_loop): yield f  # a copy: the script sees the outer assignments and cwd
         if not call.wrapped: cwd = track(s, env, cwd)  # env cd / nohup cd change no cwd of this shell
 # One view: prep() (comments, heredoc bodies and line continuations gone, quotes normalised) lexed by shlex. A command it
 # still cannot lex is reported as `unparsable` (the shell part warns; D2 on #36), never dropped silently.
@@ -728,6 +779,9 @@ while IFS=$'\t' read -r kind bkind repo value; do
       continue ;;
     check-wait)
       block "no 'orca orchestration check --wait' (Orca V3): end your turn instead; Orca wakes you when a worker reports, asks or stops, and then you run the plain 'check' the wake names. A waiter takes that mail and leaves Orca nothing to wake you with." ;;
+    pgrep-loop)
+      pat=$(printf '%s' "$value" | base64 -d 2>/dev/null)
+      block "'pgrep -f $pat' sits in a while/until loop, and its pattern matches this command's own text: a forked copy of the shell (a background job or pipeline stage on macOS, the shell itself on Linux) carries that text, so pgrep can find that copy instead of the process you wait for, and the loop never ends. Wait on a log line, a file or a port (lsof -ti :PORT) instead, or give pgrep a pattern that skips itself: pgrep -f '[n]ode server'." ;;
     trailing-amp)
       block "no trailing '&' on 'orca orchestration ask': a detached call is lost. Run it in the foreground; it returns at once from a Dispatch." ;;
     merge-chain)

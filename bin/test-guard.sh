@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Table test for guard.sh (PreToolUse Bash hook). Run: bash bin/test-guard.sh
+# Table test for guard.sh (PreToolUse hook for Bash and Monitor). Run: bash bin/test-guard.sh
 set -u
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -22,7 +22,7 @@ printf '<!-- decision-note -->\nPR: https://x\n' >"$T/marked.md"
 fail=0; n=0
 expect() { # expect <exit> <label> <command> [cwd]
   local want=$1 label=$2 cmd=$3 cwd=${4:-$T} got out
-  out=$(jq -n --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | (cd "$cwd" && bash "$DIR/guard.sh") 2>&1)
+  out=$(jq -n --arg t "${TOOL:-Bash}" --arg c "$cmd" --arg d "$cwd" '{tool_name:$t,tool_input:{command:$c},cwd:$d}' | (cd "$cwd" && bash "$DIR/guard.sh") 2>&1)
   got=$?; n=$((n + 1))
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); echo "FAIL [$label] want $want got $got: $out"; fi
 }
@@ -1220,6 +1220,62 @@ for f in "script -t -c" "script /dev/null -qc" "script /dev/null -q -c" "script 
   expect 2 "$f 'E'" "$f '$E'"
   expect 2 "$f 'merge; echo'" "$f 'gh pr merge 5; echo x'"
   expect 0 "$f 'good'" "$f '$G'"
+done
+
+# pgrep -f wait loops (#200): a pattern that matches the command text also matches a forked copy of the shell (macOS: a
+# background job or pipeline stage; Linux procps: the shell itself), so the loop never ends. Bash and Monitor alike.
+for TOOL in Bash Monitor; do
+  export TOOL
+  expect 2 "$TOOL: while pgrep -f" 'while pgrep -f "node server" >/dev/null; do sleep 1; done'
+  expect 2 "$TOOL: until ! pgrep -f" 'until ! pgrep -f vitest; do sleep 2; done; echo finished'
+  expect 2 "$TOOL: pgrep -f in the loop body" 'while true; do pgrep -f x >/dev/null || break; sleep 1; done'
+  expect 2 "$TOOL: pgrep -f in a substitution of the condition" 'while [ -n "$(pgrep -f vitest)" ]; do sleep 1; done'
+  expect 2 "$TOOL: until with a backtick substitution" 'until [ -z "`pgrep -f vitest`" ]; do sleep 1; done'
+  expect 2 "$TOOL: substitution in the loop body" 'while :; do n=$(pgrep -f vitest); [ -z "$n" ] && break; sleep 1; done'
+  for o in -fl -af -lf -fx --full "-f -l" "-u me -f" "-f -d , --" "-U 501 -fl" "--uid=501 -f" "--uid 501 -f"; do
+    expect 2 "$TOOL: options $o" "while pgrep $o vitest >/dev/null; do sleep 1; done"
+  done
+  expect 2 "$TOOL: path to pgrep" 'while /usr/bin/pgrep -f vitest; do sleep 1; done'
+  expect 2 "$TOOL: behind timeout" 'while timeout 5 pgrep -f vitest; do sleep 1; done'
+  expect 2 "$TOOL: inside bash -c" "bash -c 'while pgrep -f vitest; do sleep 1; done'"
+  expect 2 "$TOOL: loop around bash -c" "while bash -c 'pgrep -f vitest'; do sleep 1; done"
+  expect 2 "$TOOL: regex pattern that matches itself" 'while pgrep -f "node.*server"; do sleep 1; done'
+  expect 2 "$TOOL: multi-line script" $'cd /tmp\nuntil ! pgrep -f "bash test.sh" >/dev/null\ndo\n  sleep 5\ndone\necho "suite done"'
+  expect 2 "$TOOL: nested loop" 'for i in 1 2; do while pgrep -f vitest; do sleep 1; done; done'
+  expect 2 "$TOOL: negated condition" 'while ! pgrep -f "vite" >/dev/null; do sleep 1; done'
+  expect 0 "$TOOL: bracket pattern skips itself" "while pgrep -f '[n]ode server' >/dev/null; do sleep 1; done"
+  expect 0 "$TOOL: pgrep without -f" 'while pgrep -x node >/dev/null; do sleep 1; done'
+  expect 0 "$TOOL: -f is the value of -d" 'while pgrep -d -f node; do sleep 1; done'
+  expect 0 "$TOOL: pgrep -f outside a loop" 'pgrep -f vitest && echo up'
+  expect 0 "$TOOL: pgrep -f after the loop ended" 'while read l; do echo "$l"; done <f; pgrep -f vitest'
+  expect 0 "$TOOL: pgrep -f in a for loop" 'for i in 1 2 3; do pgrep -f vitest && break; sleep 1; done'
+  expect 0 "$TOOL: pattern built at run time" 'while pgrep -f "$PAT"; do sleep 1; done'
+  expect 0 "$TOOL: invalid regex fails open" 'while pgrep -f "a(b"; do sleep 1; done'
+  expect 0 "$TOOL: pkill -f" 'while pkill -f vitest; do sleep 1; done'
+  expect 0 "$TOOL: ps | grep" 'while ps ax | grep -q "[v]itest"; do sleep 1; done'
+  expect 0 "$TOOL: help call" 'while pgrep -f --help; do sleep 1; done'
+  expect 0 "$TOOL: loop in a comment" $'# while pgrep -f vitest; do sleep 1; done\necho ok'
+  expect 0 "$TOOL: loop in an echo" "echo 'while pgrep -f vitest; do sleep 1; done'"
+  expect 0 "$TOOL: loop in a commit message" 'git commit -m "never while pgrep -f x; do sleep 1; done"'
+  expect 0 "$TOOL: loop in a heredoc body" $'cat > f <<EOF\nwhile pgrep -f vitest; do sleep 1; done\nEOF'
+  expect 0 "$TOOL: an until loop on a log line" 'until grep -q "Ready in" dev.log; do sleep 0.5; done'
+done
+unset TOOL
+# the message names the pattern and the fixes
+out=$(jq -n '{tool_name:"Monitor",tool_input:{command:"until ! pgrep -f vitest; do sleep 2; done"}}' | bash "$DIR/guard.sh" 2>&1); n=$((n + 1))
+case "$out" in *"pgrep -f"*vitest*"[n]ode server"*) ;; *) fail=$((fail + 1)); echo "FAIL [pgrep-loop message] $out" ;; esac
+# Monitor in its ws form (no command), and the other checks apply to a Monitor command too (D2 on #200)
+out=$(jq -n '{tool_name:"Monitor",tool_input:{ws:{url:"wss://x"},description:"d"}}' | bash "$DIR/guard.sh" 2>&1); rc=$?; n=$((n + 1))
+[ $rc = 0 ] && [ -z "$out" ] || { fail=$((fail + 1)); echo "FAIL [Monitor ws] got $rc: $out"; }
+TOOL=Monitor expect 2 "Monitor: merge chain" "gh pr merge 5 && echo x"
+TOOL=Monitor expect 2 "Monitor: orca check --wait" "orca orchestration check --wait"
+# every skill that runs guard.sh registers it for Bash and Monitor (#200)
+for f in "$DIR"/../skills/*/SKILL.md; do
+  fm=$(awk '/^---$/{c++; next} c==1' "$f")
+  case "$fm" in *bin/guard.sh*) ;; *) continue ;; esac
+  n=$((n + 1))
+  m=$(printf '%s\n' "$fm" | awk '/^ *- matcher:/{m=$3} /bin\/guard.sh/{print m; exit}')
+  [ "$m" = "Bash|Monitor" ] || [ "$m" = '"Bash|Monitor"' ] || { fail=$((fail + 1)); echo "FAIL [frontmatter matcher] $f: guard.sh registered for '$m', want Bash|Monitor"; }
 done
 
 # mentions only
