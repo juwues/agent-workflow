@@ -638,7 +638,8 @@ def self_match(p, icase, exact):  # the pattern finds the command text a forked 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # a nested-set FutureWarning would reach stderr
             # -x: the pattern must match the whole argv of the forked shell, which holds more than the command text alone
-            return (re.fullmatch if exact else re.search)(p, cmd, re.I if icase else 0) is not None
+            # re.S: pgrep compiles its ERE without REG_NEWLINE, so `.` also matches a newline of a multi-line script
+            return (re.fullmatch if exact else re.search)(p, cmd, re.S | (re.I if icase else 0)) is not None
     except re.error: return False  # not a Python regex: fail open (pgrep reads ERE)
 def lead(raw):  # the reserved words a segment starts with: `do while`, `! until`, `for`
     out = []

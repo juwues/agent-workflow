@@ -1245,6 +1245,7 @@ for TOOL in Bash Monitor; do
   expect 2 "$TOOL: negated condition" 'while ! pgrep -f "vite" >/dev/null; do sleep 1; done'
   expect 0 "$TOOL: bracket pattern skips itself" "while pgrep -f '[n]ode server' >/dev/null; do sleep 1; done"
   expect 0 "$TOOL: -x anchors the pattern to the whole command line" "while pgrep -fx 'node server.js' >/dev/null; do sleep 1; done"
+  expect 2 "$TOOL: -x on a multi-line loop (ERE dot matches a newline)" $'while pgrep -fx \'.*vitest.*\' >/dev/null\ndo sleep 1\ndone'
   expect 0 "$TOOL: --exact" "while pgrep --exact -f vitest; do sleep 1; done"
   expect 2 "$TOOL: -x with a pattern that matches any line" "while pgrep -fx '.*vitest.*'; do sleep 1; done"
   expect 0 "$TOOL: the value of -O is no pattern" "while pgrep -O 5 -f '[v]itest'; do sleep 1; done"
