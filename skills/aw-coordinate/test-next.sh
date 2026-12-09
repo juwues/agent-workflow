@@ -176,6 +176,62 @@ q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" >/dev/null 2>"$T/err"; rc=$?
 check "unreadable task-list fails closed, nothing created" '[ $rc = 1 ] && grep -q "stage duplicate failed" "$T/err" && ! grep -q "task-create" "$T/state/calls"'
 
+# #189: the guard sees the Tasks of every Run of the repo (a repeated `tandem push ... start`, a second coordinator)
+reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix.\nConstraints: WF_REPO=acme/app ~/x/decide.sh record 7 <file>"}'
+q "#7 lead" lead 7 -- --agent claude
+out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>"$T/err"); rc=$?
+check "cross-Run: a Task listed for another Run blocks the issue" '[ $rc = 1 ] && grep -q "task_run1 (dispatched)" "$T/err" && ! grep -q "task-create" "$T/state/calls"'
+check "cross-Run: task-list is asked without --run" 'grep -q "^orchestration task-list" "$T/state/calls" && ! grep "^orchestration task-list" "$T/state/calls" | grep -q -- "--run"'
+reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/other ~/x/decide.sh log 7"}'
+q "#7 lead" lead 7 -- --agent claude
+out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>&1); rc=$?
+check "cross-Run: a Task of another repo's #7 does not block" '[ $rc = 0 ] && printf "%s" "$out" | grep -q "^started: #7 lead"'
+reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/other ~/x/decide.sh log 7"}'
+q "#7 lead" lead 7 --repo acme/other -- --agent claude
+out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>"$T/err"); rc=$?
+check "cross-Run: --repo of the queued args is the repo compared" '[ $rc = 1 ] && grep -q "task_run1" "$T/err"'
+reset; tasks '{"id":"task_a","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix.\nexport WF_REPO=Acme/App;"}'
+q "#7 lead" lead 7 -- --agent claude
+WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
+check "cross-Run: the slug ends at ; or end of line and compares case-insensitively" '[ $rc = 1 ] && grep -q "task_a" "$T/err"'
+reset; tasks '{"id":"task_q","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=\"acme/app\" and WF_REPO=$REPO."}'
+q "#7 lead" lead 7 -- --agent claude
+WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
+check "cross-Run: an unreadable WF_REPO= value blocks (fail closed)" '[ $rc = 1 ] && grep -q "task_q" "$T/err"'
+reset; tasks '{"id":"task_b","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/app-2 x"}'
+q "#7 lead" lead 7 -- --agent claude
+out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>&1); rc=$?
+check "cross-Run: acme/app-2 is not acme/app" '[ $rc = 0 ] && printf "%s" "$out" | grep -q "^started: #7 lead"'
+reset; tasks '{"id":"task_run1","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. No repo named."}'
+q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
+WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc2=$?
+check "cross-Run: a spec without WF_REPO= blocks (fail closed)" '[ $rc = 1 ] && [ $rc2 = 0 ] && ! grep -q "task-create" "$T/state/calls"'
+
+# #190: a repeated stage keeps round 1's spec and receipt
+reset
+q "#7 design" design 7 --no-port -- --agent claude
+NEXT start --ledger "$T/ledger" >/dev/null 2>&1
+check "round 1: plain names" '[ -s "$T/ledger/7-design.spec" ] && [ -s "$T/ledger/7-design.receipt.json" ]'
+echo round1-marker >>"$T/ledger/7-design.spec"; echo '{"ok":true,"result":{"model":"opus","dispatchId":"ctx_r1"}}' >"$T/ledger/7-design.receipt.json"
+sum1=$(cat "$T/ledger/7-design.spec" "$T/ledger/7-design.receipt.json" | cksum)
+q "#7 design" design 7 --no-port -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" 2>&1)
+check "round 2: -2 files, started line names the new spec" '[ -s "$T/ledger/7-design-2.spec" ] && [ -s "$T/ledger/7-design-2.receipt.json" ] && printf "%s" "$out" | grep -q "spec=.*/7-design-2.spec"'
+q "#7 design" design 7 --no-port -- --agent claude
+NEXT start --ledger "$T/ledger" >/dev/null 2>&1
+check "round 3: -3 files; round 1 is byte-identical" '[ -s "$T/ledger/7-design-3.spec" ] && [ -s "$T/ledger/7-design-3.receipt.json" ] && [ "$(cat "$T/ledger/7-design.spec" "$T/ledger/7-design.receipt.json" | cksum)" = "$sum1" ] && grep -q ctx_beef "$T/ledger/7-design-2.receipt.json"'
+reset
+q "#7 lead" lead 7 -- --agent claude
+touch "$T/state/fail_start"; NEXT start --ledger "$T/ledger" >/dev/null 2>&1; rm -f "$T/state/fail_start"
+q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" >/dev/null 2>&1
+check "a failed start keeps its spec: the retry takes -2, nothing is overwritten" '[ -s "$T/ledger/7-lead.spec" ] && [ ! -e "$T/ledger/7-lead.receipt.json" ] && [ -s "$T/ledger/7-lead-2.spec" ] && [ -s "$T/ledger/7-lead-2.receipt.json" ]'
+reset; echo "39201 #1 lead" >"$T/ledger/ports"; echo "39202 #2 lead" >>"$T/ledger/ports"
+q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" >/dev/null 2>&1
+check "a spec.sh failure (no port) leaves no empty spec file behind" '[ ! -e "$T/ledger/7-lead.spec" ]'
+
 # a stage that renames or resets its branch never runs in the main checkout (--worktree current)
 for st in lead design sprint harden; do
   : >"$T/ledger/queue"
