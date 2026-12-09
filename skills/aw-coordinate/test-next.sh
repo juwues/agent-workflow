@@ -194,6 +194,10 @@ reset; tasks '{"id":"task_a","task_title":"#7 lead","status":"dispatched","spec"
 q "#7 lead" lead 7 -- --agent claude
 WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
 check "cross-Run: the slug ends at ; or end of line and compares case-insensitively" '[ $rc = 1 ] && grep -q "task_a" "$T/err"'
+reset; tasks '{"id":"task_q","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=\"acme/app\" and WF_REPO=$REPO."}'
+q "#7 lead" lead 7 -- --agent claude
+WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
+check "cross-Run: an unreadable WF_REPO= value blocks (fail closed)" '[ $rc = 1 ] && grep -q "task_q" "$T/err"'
 reset; tasks '{"id":"task_b","task_title":"#7 lead","status":"dispatched","spec":"Issue #7: Fix. WF_REPO=acme/app-2 x"}'
 q "#7 lead" lead 7 -- --agent claude
 out=$(WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two 2>&1); rc=$?

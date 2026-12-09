@@ -10,7 +10,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 ### Changed
 
 - A repeated `tandem push ... start`, or a second coordinator, no longer starts a second lead for an issue another Run of the repo already works: `next.sh`'s duplicate guard sees the Tasks of every Run (a Task whose spec names another repo does not count), and `docs/contract.md` now says Todo means "staged or handed, not started": only a push or a launch hands an issue over (#189).
-- `next.sh` keeps the spec and start receipt of every round: a stage that runs again for an issue writes `<n>-<stage>-<k>.spec` and `.receipt.json` instead of overwriting round 1, so the final report can prove each round's model (#190).
+- `next.sh` keeps the spec and start receipt of every round: a stage that starts again for an issue writes `<n>-<stage>-<k>.spec` and `.receipt.json` instead of overwriting the first start's, so the final report can prove each Task's model (#190).
 - A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
 
 ## [2.6.0] - 2026-12-04

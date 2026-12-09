@@ -30,12 +30,12 @@
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
 # and a port is free (spec.sh exit 3 leaves the task queued): spec.sh > <ledger>/<n>-<stage>.spec, task-create,
-# worker-start. A stage that runs again for an issue never overwrites the earlier round: round 1 is <n>-<stage>.spec
-# (+ .receipt.json), round k >= 2 is <n>-<stage>-<k>.spec (+ -<k>.receipt.json); the `started:` line names the spec path.
+# worker-start. A stage that runs again for an issue never overwrites the earlier round: the first start is <n>-<stage>.spec
+# (+ .receipt.json), later starts are <n>-<stage>-<k>.spec (+ -<k>.receipt.json; k counts spec files, a failed start takes one); the `started:` line names the spec path.
 # A queued task whose issue (`#<n>` leading the title, `#7+#8` batch titles included, or the spec's own `Issue #<n>` header) another
 # non-terminal Task of any Run of the repo already names is skipped as `duplicate` (failed-starts, exit 1 at the end): a second
 # coordinator, a rerun or a repeated `tandem push ... start` must not start a second lead. A Task whose spec names another
-# repo (`WF_REPO=<other>`) does not count; a spec without any `WF_REPO=` does. A failed step is never retried and never hidden: the task goes to <ledger>/failed-starts, the
+# repo (`WF_REPO=<other>`) does not count; a spec without a readable `WF_REPO=<owner/repo>` does. A failed step is never retried and never hidden: the task goes to <ledger>/failed-starts, the
 # script exits 1 and names the stage (spec | task-create | start). A port reserved for a failed start stays
 # reserved until you have checked `worker-list` (an outcome_unknown start may be running).
 # Every run ends with the end-turn line: end your turn, Orca wakes you when a worker reports, asks or stops.
@@ -198,11 +198,11 @@ spec_repo() { # spec_repo <spec.sh args>: the repo of the issue: --repo of the q
 
 dup_task() { # dup_task <issue> [<repo>]: sets DUPINFO to id and status of a non-terminal Task of any Run that names #<issue> (title or spec head)
   # No --run: a Task of another Run counts too (a second coordinator, a repeated push). Issue numbers repeat across repos, so a Task whose
-  # spec names another repo (WF_REPO=<other>) is no match; a spec without WF_REPO= (or an unknown repo) matches.
+  # spec names only other repos (WF_REPO=<other>) is no match; a spec with no readable WF_REPO=<owner/repo> (or an unknown repo) matches.
   orca_o duplicate task-list --environment local --json --full
   jq -e '.result.tasks | type == "array"' "$TMP/out" >/dev/null 2>&1 || fail duplicate "unreadable task-list"
   DUPINFO=$(jq -r --arg n "$1" --arg repo "${2:-}" '.result.tasks[]? | select((.status // "") as $s | ["completed", "failed", "cancelled"] | index($s) | not)
-    | select($repo == "" or ((.spec // "") | ([scan("WF_REPO=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)") | .[0] | ascii_downcase]) as $r | (test("WF_REPO=") | not) or ($r | index($repo | ascii_downcase)) != null))
+    | select($repo == "" or ((.spec // "") | ([scan("WF_REPO=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]*[A-Za-z0-9_])") | .[0] | ascii_downcase]) as $r | ($r | length) == 0 or ($r | index($repo | ascii_downcase)) != null))
     | select(([.task_title // "" | scan("^#[0-9]+(?:\\+#[0-9]+)*") | split("+") | map(ltrimstr("#")) | index($n)] | any(. != null)) or ((.spec // "")[0:60] | test("^ *Issue #" + $n + "([^0-9]|$)"))) | "\(.id) (\(.status))"' "$TMP/out" | head -1)
 }
 
