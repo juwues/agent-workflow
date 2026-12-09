@@ -18,8 +18,8 @@ eq "path before the global file exists" "$(bash "$S" path | head -1)" "global: $
 
 reset
 eq "default strong tier" "$(bash "$S" get WF_MODEL_STRONG)" opus
-eq "default heavy tier" "$(bash "$S" get WF_MODEL_HEAVY)" claude-fable-5-2
-check "show lists the heavy tier" 'bash "$S" show | grep -q "^WF_MODEL_HEAVY=claude-fable-5-2 *(default)$"'
+eq "default heavy tier" "$(bash "$S" get WF_MODEL_HEAVY)" opus
+check "show lists the heavy tier" 'bash "$S" show | grep -q "^WF_MODEL_HEAVY=opus *(default)$"'
 eq "default digest cap" "$(bash "$S" get WF_DIGEST_CAP)" 2h
 check "show marks defaults" 'bash "$S" show | grep -q "^WF_MAX_WORKERS=3 *(default)$"'
 eq "sprint mode is off by default" "$(bash "$S" get WF_SPRINT)" off

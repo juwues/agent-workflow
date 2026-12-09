@@ -5,8 +5,8 @@
 # skill. In a terminal it asks; without one (or with --yes) it keeps every recorded choice and uses defaults otherwise.
 #
 #   --yes                    no questions: recorded choices, else defaults
-#   --models <preset>        balanced (sonnet/opus/haiku/claude-fable-5-2, the shipped defaults) | quality
-#                            (opus/opus/sonnet/claude-fable-5-2) | budget (sonnet/sonnet/haiku/opus). Order: default / strong / fast / heavy.
+#   --models <preset>        balanced (sonnet/opus/haiku/opus, the shipped defaults) | quality
+#                            (opus/opus/sonnet/opus) | budget (sonnet/sonnet/haiku/opus). Order: default / strong / fast / heavy.
 #   --model-default|--model-strong|--model-fast|--model-heavy <alias or model ID>
 #                            one tier, over the preset. In a terminal it asks every tier no flag set (Enter keeps the
 #                            value shown); a tier set before is never changed unless asked or flagged.
@@ -419,13 +419,13 @@ tier_use() {
     DEFAULT) echo "normal lead, design and fix workers" ;;
     STRONG) echo "coordinators, reviewers" ;;
     FAST) echo "mechanical subagents" ;;
-    HEAVY) echo "new features, bigger UI changes, complex technical work; no Fable access: opus" ;;
+    HEAVY) echo "new features, bigger UI changes, complex technical work" ;;
   esac
 }
 tier_get() { eval "echo \$M_$1"; }
 case $MODELS in
-  balanced) p="sonnet opus haiku claude-fable-5-2" ;;
-  quality) p="opus opus sonnet claude-fable-5-2" ;;
+  balanced) p="sonnet opus haiku opus" ;;
+  quality) p="opus opus sonnet opus" ;;
   budget) p="sonnet sonnet haiku opus" ;;
   *) p="" ;;
 esac

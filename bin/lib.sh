@@ -20,7 +20,7 @@ wf_defaults() {
   WF_MODEL_DEFAULT=sonnet
   WF_MODEL_STRONG=opus
   WF_MODEL_FAST=haiku
-  WF_MODEL_HEAVY=claude-fable-5-2
+  WF_MODEL_HEAVY=opus
   WF_MAX_WORKERS=3
   WF_DIGEST_CAP=2h
   WF_COMMENT_CAP=1500

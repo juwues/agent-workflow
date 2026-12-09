@@ -9,6 +9,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ### Changed
 
+- The shipped heavy model tier (`WF_MODEL_HEAVY`) is `opus` instead of `claude-fable-5-2`: in the built-in defaults, the `balanced` and `quality` presets of `install.sh` and the docs. An existing install keeps the heavy model it recorded; `install.sh --model-heavy opus` changes it (#194).
 - A design round's prototype worktree survives Orca's Workspace Cleanup: since Orca 1.4.297 the "released orchestration workers" rule removes it once its round worker is released (the proto branch is pushed), so the coordinator checks it before each round or local preview link and re-creates it from the kept branch.
 
 ## [2.6.0] - 2026-12-04
