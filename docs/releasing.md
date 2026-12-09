@@ -102,7 +102,7 @@ gh release create vX.Y.Z --verify-tag --title "vX.Y.Z" --notes-file /tmp/notes.m
 Afterwards, check it the way a user gets it, in a throwaway clone and config dir (never against the real `~/.claude`):
 
 ```sh
-d=$(mktemp -d) && git clone -q https://github.com/jaylouiz/agent-workflow.git "$d/aw"
+d=$(mktemp -d) && git clone -q https://github.com/juwues/agent-workflow.git "$d/aw"
 git -C "$d/aw" describe --tags --match 'v[0-9]*'     # prints vX.Y.Z
 CLAUDE_CONFIG_DIR="$d/claude" bash "$d/aw/install.sh" --check
 ```

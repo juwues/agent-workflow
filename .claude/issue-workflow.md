@@ -24,7 +24,7 @@
 ## Branches
 
 - name: `<type>/<n>-<slug>`, types fix|feat|test|docs|chore
-- issue numbers: `#1`-`#49` in code, docs and commits refer to the private archive `jaylouiz/agent-workflow-archive` (`gh issue view <n> -R jaylouiz/agent-workflow-archive`).
+- issue numbers: `#1`-`#49` in code, docs and commits refer to the private archive `juwues/agent-workflow-archive` (`gh issue view <n> -R juwues/agent-workflow-archive`).
 - worktree notes: Orca worktrees live in Orca's workspace directory; no dependencies to install.
 
 ## Verification

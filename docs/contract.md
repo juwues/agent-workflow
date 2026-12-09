@@ -1,7 +1,7 @@
 # Board client contract v1
 
 What a board client may rely on: the comments agents write on an issue, the labels and statuses they set, the
-coordination log, and the two ways a client reaches a coordinator. [Tandem](https://github.com/jaylouiz/tandem) is the
+coordination log, and the two ways a client reaches a coordinator. [Tandem](https://github.com/juwues/tandem) is the
 reference client; "a client" below means any program that reads issues the way it does.
 
 - **Version**: the number in this title and in `docs/contract-fixtures/manifest.json` (`"contract": 1`). Comments carry

@@ -7,7 +7,7 @@ For any developer who works with [Claude Code](https://claude.com/claude-code) a
 ## Quickstart
 
 ```sh
-git clone https://github.com/jaylouiz/agent-workflow.git
+git clone https://github.com/juwues/agent-workflow.git
 bash agent-workflow/install.sh       # checks the requirements, asks a few questions, links the skills
 cd <your repo> && claude             # then: /aw-setup
 ```
@@ -113,7 +113,7 @@ Fixed on purpose: label names and colours (clients read them), retro thresholds,
 - **Spec**: the issue body after Specify: problem, solution, acceptance criteria. The only input Build needs.
 - **Decision request**: a question only you can answer, as an issue comment; until you answer, the issue is **parked**.
 
-Every term, the issue standard and the method's background: [docs/vocabulary.md](docs/vocabulary.md). What a board client such as [Tandem](https://github.com/jaylouiz/tandem) may rely on: [docs/contract.md](docs/contract.md), with <a id="phases"></a>[phases and statuses](docs/contract.md#phases) and <a id="comment-markers"></a>[comment markers](docs/contract.md#comment-markers).
+Every term, the issue standard and the method's background: [docs/vocabulary.md](docs/vocabulary.md). What a board client such as [Tandem](https://github.com/juwues/tandem) may rely on: [docs/contract.md](docs/contract.md), with <a id="phases"></a>[phases and statuses](docs/contract.md#phases) and <a id="comment-markers"></a>[comment markers](docs/contract.md#comment-markers).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/lanes-dark.png">
