@@ -26,6 +26,8 @@ case "$*" in
   "pr list --state open --base "*) b=$6; [ -f "$G/base-$(s "$b")" ] && cat "$G/base-$(s "$b")" || true ;;
   "issue view "*) cat "$G/issue-$3" ;;
   "pr view "*) cat "$G/view-$3" ;;
+  "issue list --label sprint "*) [ -f "$G/sprints" ] && cat "$G/sprints" || { echo "gh down" >&2; exit 1; } ;;
+  "pr list --state open --json "*) echo '[]' ;;
   *) echo "gh stub: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -457,6 +459,15 @@ sweep
 eq "sweep stops the prototype server of a closed issue" "$(up)" ""
 has "sweep reports the stop" 'stopped the server for #77'
 eq "sweep unregisters it" "$(grep -c . "$WF_PROTO_DIR/servers.tsv")" 0
+
+# --- sprint trackers (sprint-close.sh): a failing or dry-run call changes nothing about sweep's exit code
+fixture; echo CLOSED >"$STUB/gh/issue-10"
+sweep; eq "sprint-close fails (tracker list unreadable): sweep rc stays 0" "$RC" 0
+has "sprint-close says why itself" '^sprint-close: cannot list the open sprint trackers'
+jq -nc '[{number: 9, body: "<!-- sprint-tracker -->\nIntegration branch: `main-sprint`\n\n| Issue | State | PRs |\n|---|---|---|\n| #10 Alpha | passt | #11 |\n"}]' >"$STUB/gh/sprints"
+sweep --dry-run; eq "dry run reaches sprint-close: rc 0" "$RC" 0
+has "dry run: would close the finished tracker" '^would close tracker #9'
+hasnt "dry run: closes nothing" '^closed tracker'
 
 # --- usage
 OUT=$(bash "$DIR/sweep.sh" --bogus 2>&1); eq "usage rc" "$?" 64

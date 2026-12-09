@@ -267,3 +267,16 @@ wf_match() { # wf_match <path> <glob>...: 0 if any glob matches (** = *, so a/**
   done
   return 1
 }
+
+wf_sprint_rows() { # wf_sprint_rows < tracker body: one `<n><TAB><state>` line per member row `| #<n> <title> | <state> | <PRs> |`
+  # (reference/sprint.md); the state is the cell before the last, trimmed, backticks stripped, "" when the row has fewer than
+  # three cells; the state may hold spaces, so split on the tab. Used by sprint-close.sh and merge-pr.sh prep.
+  tr -d '\r' | awk '
+    /^[[:space:]]*\|[[:space:]]*#[0-9]+([^0-9]|$)/ {
+      line = $0; sub(/[[:space:]]+$/, "", line); if (substr(line, length(line)) != "|") line = line "|"
+      k = split(line, c, "|")          # c[1] empty, c[2] the issue cell, c[k] empty after the last |
+      cell = c[2]; sub(/^[[:space:]]*#/, "", cell); sub(/[^0-9].*$/, "", cell)
+      st = (k >= 5) ? c[k - 2] : ""; gsub(/`/, "", st); gsub(/^[[:space:]]+|[[:space:]]+$/, "", st)
+      print cell "\t" st
+    }'
+}

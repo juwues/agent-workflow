@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Fixed
+
+- A sprint tracker no longer stays open after its sprint ended: `merge-pr.sh prep` refuses a PR that closes a sprint member without `Closes #<tracker>`, and the sweep closes an open tracker whose non-dropped members are all closed and that no open PR belongs to (`bin/sprint-close.sh`; it keeps a tracker it cannot prove finished and says why). `reference/sprint.md` says to put a chat answer about a member onto the tracker with `decide.sh answer` and `resolve`, and what the tracker's integration-branch line looks like (#201).
+
 ### Changed
 
 - `merge-pr.sh prep` waits for the CI of the head it leaves instead of exiting `WAIT` as soon as CI has not started: it polls the same checks every 30 s for up to 20 min (`MERGE_PR_CI_WAIT`, `MERGE_PR_CI_POLL_SECS`; `0` restores the immediate `WAIT`) and ends `ready`, `NOT READY` at the first failed check, or `WAIT` with the time waited. A PR head that moves during the wait is never read as passed. The coordinator runs prep as an awaited background command, one call per PR, with no manual rerun after each serial merge (#199).

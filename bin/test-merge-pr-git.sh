@@ -64,6 +64,7 @@ fx_gh_stub <<'EOF' # PR-specific arms; repo view, actions/runs and the unhandled
   "pr view 7 --json body"*) printf 'Closes #70\n' ;;
   "issue view 70 --json labels"*) cat "$T/ilabels" 2>/dev/null || : ;;
   "issue view 71 --json labels"*) : ;;
+  "issue list --label sprint --state open --json number,body --limit 100") [ ! -f "$T/sprintfail" ] || exit 1; cat "$T/sprintlist" 2>/dev/null || echo '[]' ;;
 EOF
 export OIDFILE="$T/oid" R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0 MERGE_PR_CI_WAIT=0
 git -C "$R/wt" rev-parse HEAD >"$OIDFILE"
@@ -601,6 +602,28 @@ eq "#145: on-hold on local #70 does not hold a PR that closes other/lib#70" "$(p
 held eval 'echo ready >"$T/ilabels"'
 sed -i.bak '/^WF_HOLD_LABELS="do-not-merge"$/d' "$R/main/.claude/issue-workflow.sh"; rm -f "$R/main/.claude/issue-workflow.sh.bak"
 eq "no hold label: prep goes past the refusals" "$(printf '%s' "$out" | grep -c 'NOT READY')" 0
+# a sprint member's PR must close its tracker too (else the tracker stays open after the sprint); only a `sprint` issue is looked up
+sprintlist() { jq -nc --arg b "$1" '[{number: 90, body: $b}]' >"$T/sprintlist"; }
+tbody() { printf '<!-- sprint-tracker -->\nIntegration branch: `next`\n\n| Issue | State | PRs |\n|---|---|---|\n| #70 Alpha | %s | #5 |\n' "$1"; }
+sprintlist "$(tbody passt)"
+held eval 'echo sprint >"$T/ilabels"'
+eq "sprint member, tracker not in the body: refused, naming the fix" "$rc:$(printf '%s' "$out" | grep -c "^PR closes sprint member #70 but not its tracker #90: add 'Closes #90'$")" "1:1"
+held eval 'echo sprint >"$T/ilabels"; printf "Closes #70\nCloses #90\n" >"$T/prbody"'
+eq "sprint member, tracker in the body: no sprint refusal" "$(printf '%s' "$out" | grep -c 'its tracker')" 0
+sprintlist "$(tbody '`dropped`')"
+held eval 'echo sprint >"$T/ilabels"'
+eq "a dropped member needs no tracker line" "$(printf '%s' "$out" | grep -c 'its tracker')" 0
+sprintlist "$(tbody 'dropped (reverted)')"
+held eval 'echo sprint >"$T/ilabels"'
+eq "a state that only starts with dropped is not dropped: refused" "$rc:$(printf '%s' "$out" | grep -c 'its tracker #90')" "1:1"
+sprintlist "$(tbody passt)"
+held eval 'echo ready >"$T/ilabels"'
+: >"$T/gh.log"; held eval 'echo ready >"$T/ilabels"'
+eq "no sprint label: no sprint lookup at all" "$(grep -c 'issue list --label sprint' "$T/gh.log")" 0
+touch "$T/sprintfail"
+held eval 'echo sprint >"$T/ilabels"'
+eq "tracker lookup fails: prep stops (fail closed)" "$rc:$(printf '%s' "$out" | grep -c 'cannot check the sprint tracker of #70')" "64:1"
+rm -f "$T/sprintfail" "$T/sprintlist"
 # fix rounds (rounds.sh, subagent mode): a round in flight refuses the merge; without markers nothing changes (the cases above)
 RL="$T/issue-logs/acme/widgets"; mkdir -p "$RL"
 rprep() { out=$(cd "$R/main" && WF_REPO=acme/widgets bash "$DIR/merge-pr.sh" prep 7 2>&1); rc=$?; }
