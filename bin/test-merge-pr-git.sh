@@ -66,7 +66,7 @@ fx_gh_stub <<'EOF' # PR-specific arms; repo view, actions/runs and the unhandled
   "issue view 71 --json labels"*) : ;;
   "issue list --label sprint --state open --json number,body --limit 100") [ ! -f "$T/sprintfail" ] || exit 1; cat "$T/sprintlist" 2>/dev/null || echo '[]' ;;
 EOF
-export OIDFILE="$T/oid" R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0
+export OIDFILE="$T/oid" R MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0 MERGE_PR_CI_WAIT=0
 git -C "$R/wt" rev-parse HEAD >"$OIDFILE"
 
 # I3: verify fails after the local merge; a rerun must still verify and push.

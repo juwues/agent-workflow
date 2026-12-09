@@ -46,7 +46,7 @@ fx_gh_stub <<'EOF' # PR-specific arms; repo view, actions/runs and the unhandled
   "issue comment 50"*) : ;;
   "issue view 50 --json state"*) echo CLOSED ;;
 EOF
-export MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0
+export MERGE_PR_HEAD_POLLS=2 MERGE_PR_POLL_SECS=0 MERGE_PR_CI_WAIT=0
 mp() { out=$(cd "$T/A" && bash "$DIR/merge-pr.sh" "$@" 2>&1); rc=$?; }
 mb() { out=$(cd "$T/B" && bash "$DIR/merge-pr.sh" "$@" 2>&1); rc=$?; } # from inside B: no option (#93, #92)
 c() { printf '%s' "$out" | grep -c -- "$1"; }
