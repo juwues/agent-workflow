@@ -8,6 +8,13 @@ T=$(mktemp -d); trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude settings
 export WF_RUNS_DIR="$T/runs" WF_REPO=acme/widgets
 export ORCA_STRUCTURED_SESSION=1 ORCA_AGENT_SESSION_ID=11111111-2222-3333-4444-555555555555
+# a stubbed `orca agent list --json` (never the machine's real chats): it prints $T/orca-out and exits with $T/orca-rc
+mkdir -p "$T/stub"
+printf '#!/bin/sh\n[ "$1 $2 $3" = "agent list --json" ] || exit 2\ncat "%s/orca-out" 2>/dev/null\nexit "$(cat "%s/orca-rc" 2>/dev/null || echo 0)"\n' "$T" "$T" >"$T/stub/orca"
+chmod +x "$T/stub/orca"; export PATH="$T/stub:$PATH"
+# chats <id>...: the list Orca prints with these chats on the local host
+chats() { jq -n --args '{ok: true, result: {agents: [$ARGS.positional[] | {orcaSessionId: ., kind: "chat", hostId: "local"}], truncated: false, hostScope: {hostIds: ["local"], omittedHostIds: []}}}' "$@" >"$T/orca-out"; echo 0 >"$T/orca-rc"; }
+chats "$ORCA_AGENT_SESSION_ID" 99999999-0000-0000-0000-000000000000 77777777-0000-0000-0000-000000000000
 pass=0; fail=0
 eq() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n  got:  %s\n  want: %s\n' "$1" "$2" "$3"; fi; }
 rc() { "$@" >/dev/null 2>&1; echo $?; }
@@ -64,6 +71,86 @@ out=$(bash "$R" remove run_new2 2>&1); code=$?
 eq "remove of a missing registration: exit 0, none" "$code/$out" "0/none: $WF_RUNS_DIR/run_new2.json"
 out=$(WF_RUNS_DIR="$T/never" bash "$R" remove run_x 2>&1); code=$?
 eq "remove with no directory: exit 0, none, nothing created" "$code/$([ -e "$T/never" ] && echo made || echo absent)" "0/absent"
+
+# ---- prune: a killed coordinator's registration (chat not listed, written more than 7 days ago) ----
+P="$T/prune"; OLD=2020-01-01T00:00:00Z; NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+DEAD=dddddddd-0000-0000-0000-000000000000; LIVE=$ORCA_AGENT_SESSION_ID
+reg() { mkdir -p "$P"; jq -n --arg r "$1" --arg s "$2" --arg w "$3" '{run: $r, repo: "acme/widgets", orca_session_id: $s, written: $w}' >"$P/$1.json"; }
+pfiles() { ls -A "$P" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+prune() { WF_RUNS_DIR="$P" bash "$R" prune "$@"; }
+reg dead_old "$DEAD" "$OLD"
+reg dead_new "$DEAD" "$NOW"
+reg live_old "$LIVE" "$OLD"
+printf '{"run": "no_written", "orca_session_id": "%s"}' "$DEAD" >"$P/no_written.json"
+reg bad_written "$DEAD" yesterday
+printf '[{"orca_session_id": "%s", "written": "%s"}]' "$DEAD" "$OLD" >"$P/array.json"
+printf 'not json' >"$P/junk.json"
+reg locked "$DEAD" "$OLD"; chmod 000 "$P/locked.json"
+reg tmp "$DEAD" "$OLD"; mv "$P/tmp.json" "$P/.register.abc123"
+reg notes "$DEAD" "$OLD"; mv "$P/notes.json" "$P/notes.txt"
+out=$(prune 2>&1); code=$?
+eq "prune: exit 0, one line for the removed file" "$code/$out" "0/pruned: $P/dead_old.json (chat $DEAD not listed, written $OLD)"
+eq "prune: only the killed coordinator's file is gone" "$(pfiles)" ".register.abc123 array.json bad_written.json dead_new.json junk.json live_old.json locked.json no_written.json notes.txt"
+out=$(prune 2>&1); code=$?
+eq "prune again: exit 0, nothing removed, silent" "$code/$out/$(pfiles | wc -w | tr -d ' ')" "0//9"
+chmod 644 "$P/locked.json"; rm -f "$P/locked.json"
+
+# the chat list cannot be trusted: nothing removed, exit 1, a `prune skipped:` line on stderr
+reg dead_old "$DEAD" "$OLD"
+skipped() { # <label>
+  out=$(prune 2>&1 >/dev/null); code=$?
+  eq "untrusted list ($1): exit 1, skipped, file kept" "$code/$(printf '%s' "$out" | grep -c '^prune skipped: ')/$([ -e "$P/dead_old.json" ] && echo kept)" "1/1/kept"
+}
+rm -f "$T/orca-out"; echo 127 >"$T/orca-rc"; skipped "orca missing"
+chats "$LIVE"; echo 1 >"$T/orca-rc"; skipped "orca exits 1 after printing a list"
+printf 'Error: Orca is not running\n' >"$T/orca-out"; echo 0 >"$T/orca-rc"; skipped "not JSON"
+chats "$LIVE"; jq '.ok = false' "$T/orca-out" >"$T/o" && mv "$T/o" "$T/orca-out"; skipped "ok false"
+chats "$LIVE"; jq 'del(.result.agents)' "$T/orca-out" >"$T/o" && mv "$T/o" "$T/orca-out"; skipped "no agents array"
+chats "$LIVE"; jq '.result.truncated = true' "$T/orca-out" >"$T/o" && mv "$T/o" "$T/orca-out"; skipped "truncated"
+chats 99999999-0000-0000-0000-000000000000; skipped "this chat not in the list"
+chats "$LIVE"; jq '.result.hostScope.hostIds = ["remote-1"]' "$T/orca-out" >"$T/o" && mv "$T/o" "$T/orca-out"; skipped "another host's list (ORCA_ENVIRONMENT)"
+# outside an Orca chat there is no own session to look for: a complete list is enough
+chats "$LIVE"; out=$(env -u ORCA_AGENT_SESSION_ID WF_RUNS_DIR="$P" bash "$R" prune 2>&1); code=$?
+eq "prune outside a chat, complete list: removed" "$code/$(printf '%s' "$out" | grep -c '^pruned: ')/$([ -e "$P/dead_old.json" ] && echo kept)" "0/1/"
+# an older list without the truncated field is complete
+reg dead_old "$DEAD" "$OLD"; chats "$LIVE"; jq 'del(.result.truncated)' "$T/orca-out" >"$T/o" && mv "$T/o" "$T/orca-out"
+out=$(prune 2>&1); code=$?
+eq "list without a truncated field: removed" "$code/$([ -e "$P/dead_old.json" ] && echo kept)" "0/"
+# no directory: nothing to prune, Orca not asked
+rm -f "$T/orca-out"; echo 127 >"$T/orca-rc"
+out=$(WF_RUNS_DIR="$T/none" bash "$R" prune 2>&1); code=$?
+eq "prune with no directory: exit 0, nothing created" "$code/$out/$([ -e "$T/none" ] && echo made)" "0//"
+
+# write prunes too: its own file stays, the dead one goes, exit 0 either way
+chats "$LIVE" 99999999-0000-0000-0000-000000000000 77777777-0000-0000-0000-000000000000
+reg dead_old "$DEAD" "$OLD"
+out=$(WF_RUNS_DIR="$P" bash "$R" write run_w 2>&1); code=$?
+eq "write: registered and pruned, exit 0" "$code/$(printf '%s\n' "$out" | grep -c '^registered: ')/$(printf '%s\n' "$out" | grep -c '^pruned: ')/$([ -e "$P/dead_old.json" ] && echo kept)/$([ -e "$P/run_w.json" ] && echo written)" "0/1/1//written"
+reg dead_old "$DEAD" "$OLD"; rm -f "$T/orca-out"; echo 1 >"$T/orca-rc"
+out=$(WF_RUNS_DIR="$P" bash "$R" write run_w 2>&1); code=$?
+eq "write with an untrusted list: still registered, exit 0, prune skipped, dead file kept" "$code/$(printf '%s\n' "$out" | grep -c '^registered: ')/$(printf '%s\n' "$out" | grep -c '^prune skipped: ')/$([ -e "$P/dead_old.json" ] && echo kept)" "0/1/1/kept"
+# a listed chat's registration stays whatever its age (write's own file is such a one: a list without this chat is untrusted)
+chats "$LIVE"
+reg run_w "$LIVE" "$OLD"
+out=$(WF_RUNS_DIR="$P" bash "$R" prune 2>&1); code=$?
+eq "an old registration of a listed chat: kept" "$code/$([ -e "$P/run_w.json" ] && echo kept)" "0/kept"
+
+# a directory where nothing can be removed: exit 1, the file stays
+reg dead_old "$DEAD" "$OLD"; chmod 555 "$P"
+out=$(prune 2>&1); code=$?
+chmod 755 "$P"
+eq "prune in a read-only directory: exit 1, kept" "$code/$([ -e "$P/dead_old.json" ] && echo kept)" "1/kept"
+
+# two prunes at once (two chats starting Runs): both exit 0, every dead file gone
+rm -f "$P/dead_old.json"; i=0; while [ $i -lt 40 ]; do reg "dead_$i" "$DEAD" "$OLD"; i=$((i + 1)); done
+prune >"$T/p1" 2>&1 & p1=$!
+prune >"$T/p2" 2>&1 & p2=$!
+wait $p1; c1=$?; wait $p2; c2=$?
+# (not "reported once": on some filesystems two racing unlinks of one file both succeed)
+eq "concurrent prunes: both exit 0, no dead file left, no error line" "$c1/$c2/$(ls "$P" | grep -c '^dead_[0-9]')/$(cat "$T/p1" "$T/p2" | grep -vc '^pruned: ')" "0/0/0/0"
+
+eq "prune with an argument: 64" "$(rc prune run_a)" 64
+rm -rf "$P"
 
 # ---- misuse: usage (64), nothing written ----
 rm -rf "$WF_RUNS_DIR"

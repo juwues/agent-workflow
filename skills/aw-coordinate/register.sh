@@ -4,6 +4,7 @@
 #
 #   register.sh write <run_id>    after run-create, and after run-use when a Run is resumed
 #   register.sh remove <run_id>   when the Run ends
+#   register.sh prune             remove the registrations of killed coordinators (write does it too)
 #
 # write: in an Orca chat (ORCA_STRUCTURED_SESSION=1 and ORCA_AGENT_SESSION_ID set) writes
 # ${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json = {"run", "repo", "orca_session_id", "written"} atomically, and
@@ -12,21 +13,62 @@
 # from the environment only, as a client reads it. The repo: WF_REPO, else the checkout's remotes, else gh.
 # remove: deletes the file when this chat wrote it, or when it names no chat (unreadable); a Run resumed in another
 # chat owns it then: kept.
-# Exit: 0 written, removed, none, kept or not registered; 1 no repo, a malformed session id or a failed write; 64 usage.
+# prune: removes each registration whose chat `orca agent list` does not list (killed, or its session lost) and whose
+# `written` is more than 7 days old (a chat asleep mid-turn is not listed either), one `pruned: <file> (…)` line each.
+# Only when the list can be trusted: orca answers ok with a complete agents list of this machine that, in an Orca chat,
+# names this chat; else nothing goes and it says `prune skipped: <reason>`. Files that do not parse, or lack a chat id
+# or a parsable `written`, stay. write prunes after writing; its exit does not depend on the prune.
+# Exit: 0 done; 1 no repo, a malformed session id, a failed write, a skipped or failed prune (prune only); 64 usage.
 set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../../bin/lib.sh
 . "$DIR/../../bin/lib.sh"
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
+STALE_DAYS=7
+dir=${WF_RUNS_DIR:-$HOME/.claude/aw-runs}
+sid=${ORCA_AGENT_SESSION_ID:-}
+
+# prune [<file to keep>]: see the header. Prints a line per removed file; 1 when skipped or a removal failed.
+prune() {
+  local keep=${1:-} list ids f rec owner written old failed=0
+  [ -d "$dir" ] || return 0
+  list=$(orca agent list --json 2>/dev/null) || { echo "prune skipped: orca agent list failed" >&2; return 1; }
+  # complete: ok, an agents array, not truncated, and this machine's host in scope (ORCA_ENVIRONMENT can point elsewhere)
+  ids=$(jq -r 'if .ok == true and (.result.agents | type) == "array" and (.result.truncated // false) == false
+      and ((.result.hostScope.hostIds // ["local"]) | index("local"))
+    then .result.agents[] | .orcaSessionId // empty else error("incomplete") end' <<<"$list" 2>/dev/null) ||
+    { echo "prune skipped: orca agent list gave no complete chat list" >&2; return 1; }
+  if [ -n "$sid" ] && ! grep -qxF -- "$sid" <<<"$ids"; then
+    echo "prune skipped: orca agent list does not list this chat ($sid)" >&2; return 1
+  fi
+  for f in "$dir"/*.json; do
+    [ -f "$f" ] && [ "$f" != "$keep" ] || continue
+    rec=$(jq -r --argjson days "$STALE_DAYS" 'objects | select((.orca_session_id | type) == "string" and .orca_session_id != "")
+      | [.orca_session_id, (.written | tostring), (try ((.written | fromdateiso8601) < (now - $days * 86400)) catch false)]
+      | @tsv' "$f" 2>/dev/null) || continue
+    IFS=$'\t' read -r owner written old <<<"$rec"
+    [ "$old" = true ] || continue
+    grep -qxF -- "$owner" <<<"$ids" && continue
+    if rm "$f" 2>/dev/null; then echo "pruned: $f (chat $owner not listed, written $written)"
+    elif [ -e "$f" ]; then echo "register.sh: cannot remove $f" >&2; failed=1
+    fi # gone already: another prune took it
+  done
+  return "$failed"
+}
+
+[ $# -ge 1 ] || usage
+cmd=$1
+if [ "$cmd" = prune ]; then
+  [ $# -eq 1 ] || usage
+  prune; exit $?
+fi
 [ $# -eq 2 ] || usage
-cmd=$1; run=$2
+run=$2
 case "$cmd" in write | remove) ;; *) usage ;; esac
 case "$run" in '' | *[!A-Za-z0-9_-]*) echo "register.sh: run id must be letters, digits, _ or -: $run" >&2; exit 64 ;; esac
-dir=${WF_RUNS_DIR:-$HOME/.claude/aw-runs}
 file="$dir/$run.json"
 
-sid=${ORCA_AGENT_SESSION_ID:-}
 if [ "$cmd" = remove ]; then
   if [ ! -e "$file" ]; then echo "none: $file"; exit 0; fi
   owner=$(jq -r 'objects | .orca_session_id // empty' "$file" 2>/dev/null) || owner=""
@@ -59,3 +101,5 @@ for f in "$dir"/*.json; do
   [ "$other" = "$sid" ] && rm -f "$f"
 done
 echo "registered: $file"
+prune "$file" || : # a killed coordinator's registration goes; a skipped prune keeps everything and said why
+exit 0
