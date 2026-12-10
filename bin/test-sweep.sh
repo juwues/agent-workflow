@@ -38,6 +38,8 @@ case "$1 $2" in
   "worktree list") jq -Rn '[inputs | {path: .}] | {ok: true, result: {worktrees: .}}' <"$O/managed" ;;
   "worktree rm")
     [ "${4#path:}" != "$(cat "$O/rmfail" 2>/dev/null)" ] || { echo "orca: boom" >&2; exit 1; }
+    # Orca 1.4.302+: a kept workspace prints the reason on stdout and exits 1
+    [ "${4#path:}" != "$(cat "$O/rmkept" 2>/dev/null)" ] || { printf '%s\n' "removed: false" "Git lists a checkout at this path, so Orca kept the workspace."; exit 1; }
     wt=${4#path:}; b=$(git -C "$wt" branch --show-current)
     git -C "$wt" worktree remove "$wt" 2>&1 >/dev/null || exit 1 # orca never forces; a dirty tree fails
     git -C "$MAIN" branch -D "$b" >/dev/null 2>&1; echo '{"ok":true}' ;;
@@ -111,6 +113,7 @@ wt proto/20-local-only local; echo CLOSED >"$STUB/gh/issue-20"
 wt fix/21-locked;      prs fix/21-locked MERGED 121; git -C "$MAIN" worktree lock "$(dirof fix/21-locked)"
 wt feat/22-detached;   prs feat/22-detached MERGED 122; git -C "$(dirof feat/22-detached)" checkout -q --detach
 wt fix/23-orca-rmfail; prs fix/23-orca-rmfail MERGED 123; managed fix/23-orca-rmfail
+wt fix/27-orca-kept;   prs fix/27-orca-kept MERGED 127; managed fix/27-orca-kept
 
 snap() { git -C "$MAIN" worktree list | wc -l | tr -d ' '; }
 before=$(snap); heads=$(git -C "$MAIN" branch --list | wc -l | tr -d ' ')
@@ -130,6 +133,7 @@ eq "dry run removes no hosted preview" "$(cat "$STUB/unhosted" 2>/dev/null)" ""
 
 # real run (orca fails to remove one managed worktree)
 dirof fix/23-orca-rmfail >"$STUB/orca/rmfail"
+dirof fix/27-orca-kept >"$STUB/orca/rmkept"
 sweep --cwd "$(dirof feat/13-cwd)/"
 eq "rc 1 when a removal failed" "$RC" 1
 
@@ -182,8 +186,9 @@ has "proto with unpushed commits kept" "kept .*proto_20-local-only .*: 1 commit\
 has "locked worktree kept with the unlock hint" "kept .*fix_21-locked \(fix/21-locked\): locked: git worktree unlock .*fix_21-locked once its agent has ended; the next sweep removes it"
 has "detached kept" "kept .*feat_22-detached \(detached\): detached HEAD"
 has "orca rm failure kept" "kept .*fix_23-orca-rmfail .*: orca worktree rm failed: orca: boom"
+has "orca kept the workspace: reason from stdout shown" "kept .*fix_27-orca-kept .*: orca worktree rm failed: Git lists a checkout at this path, so Orca kept the workspace\\."
 has "main checkout kept" "kept $MAIN \(main\): main checkout"
-for k in someone/fix-24-orca-dirty someone/chore-26-orca-open feat/9-ahead docs/10-closed-local test/11-worker feat/13-cwd feat/15-no-pr proto/20-local-only fix/7-dirty fix/8-untracked feat/6-open-pr proto/5-open; do
+for k in fix/27-orca-kept someone/fix-24-orca-dirty someone/chore-26-orca-open feat/9-ahead docs/10-closed-local test/11-worker feat/13-cwd feat/15-no-pr proto/20-local-only fix/7-dirty fix/8-untracked feat/6-open-pr proto/5-open; do
   eq "kept intact: $k" "$(exists "$k"):$(branch "$k")" "yes:yes"
 done
 eq "dirty file content survives" "$(tail -1 "$(dirof fix/7-dirty)/f")" change

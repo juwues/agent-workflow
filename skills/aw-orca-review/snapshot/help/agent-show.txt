@@ -1,0 +1,19 @@
+orca agent show
+
+Usage: orca agent show <id> [--json]
+
+Show where an agent is, by its Orca session ID
+
+Options:
+  --help                 Show this help message
+  --json                 Emit machine-readable JSON
+  --pairing-code <code>  Run against a remote Orca server using an orca://pair?... code
+  --environment <selector> Run against a saved paired Orca server (id or name), or `local` for this machine's own Orca over ORCA_ENVIRONMENT/ORCA_PAIRING_CODE; terminal handles belong to the server that issued them
+  --id <id>              The agent's orca_session_id: ID; also accepted positionally
+
+Notes:
+  <id> is the `orca_session_id:` ID from `orca agent list` or Copy Orca Session ID.
+  An agent resumed in two panes shows both; one that is closed shows none. A listed sleeping terminal agent shows its last state and where it wakes when its workspace is reopened.
+
+Examples:
+  $ orca agent show orca_session_id:3540ecf3-47c3-4876-b825-81bf5d6b3595 --json

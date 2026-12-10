@@ -9,6 +9,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ### Fixed
 
+- `sweep.sh` names the reason when Orca keeps a worktree it was asked to remove (Orca 1.4.302+ exits 1 and prints the reason on stdout, which the sweep did not capture): the "kept" line now ends with Orca's last output line instead of an empty `orca worktree rm failed: `.
 - A killed coordinator's registration in `${WF_RUNS_DIR:-~/.claude/aw-runs}` is cleaned up: every `register.sh write` (each Run start or resume in an Orca chat) removes the registrations whose chat Orca no longer knows at all (not in `orca agent list`, and `orca agent show` answers `agent_unknown`) and that are older than 7 days, asking this machine's Orca (`--environment local`); `register.sh prune` does the same by hand. Orca keeps the record of a closed chat, and a chat asleep mid-turn looks like a closed one, so those files mostly stay until Orca forgets the chat (#216). Nothing is removed when Orca's chat list is missing, incomplete or lacks the calling chat, nor a file another chat rewrote meanwhile (#213).
 
 ### Changed

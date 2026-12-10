@@ -239,12 +239,12 @@ sweep_one() { # sweep_one <path> <branch ref or empty> <flags> [<lock reason>]
     disc="; discarded $(short "$okp")"
   fi
   if [ $have_orca = 1 ] && in_list "$wt" "$orca_wts"; then
-    if err=$(orca worktree rm --worktree "path:$wt" --delete-branch 2>&1 >/dev/null); then
+    if err=$(orca worktree rm --worktree "path:$wt" --delete-branch 2>&1); then
       echo "removed worktree $wt ($why$disc, via orca)"; removed=$((removed + 1))
       if git show-ref --verify -q "refs/heads/$b"; then delete_branch "$b" "$why"
       else echo "removed branch $b (via orca)"; removed=$((removed + 1)); fi
     else
-      say_kept "$wt" "$b" "orca worktree rm failed: $(echo "$err" | head -1)"; rc=1; return
+      say_kept "$wt" "$b" "orca worktree rm failed: $(echo "$err" | tail -1)"; rc=1; return
     fi
   elif err=$(git worktree remove "$wt" 2>&1); then
     echo "removed worktree $wt ($why$disc)"; removed=$((removed + 1))

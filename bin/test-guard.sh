@@ -1278,7 +1278,7 @@ out=$(jq -n '{tool_name:"Bash",tool_input:{command:"while pgrep -f \"x[[:space:]
 out=$(jq -n '{tool_name:"Monitor",tool_input:{ws:{url:"wss://x"},description:"d"}}' | bash "$DIR/guard.sh" 2>&1); rc=$?; n=$((n + 1))
 [ $rc = 0 ] && [ -z "$out" ] || { fail=$((fail + 1)); echo "FAIL [Monitor ws] got $rc: $out"; }
 TOOL=Monitor expect 2 "Monitor: merge chain" "gh pr merge 5 && echo x"
-TOOL=Monitor expect 2 "Monitor: orca check --wait" "orca orchestration check --wait"
+TOOL=Monitor expect 2 "Monitor: orca orchestration check --wait" "orca orchestration check --wait"
 # every skill that runs guard.sh registers it for Bash and Monitor (#200)
 for f in "$DIR"/../skills/*/SKILL.md; do
   fm=$(awk '/^---$/{c++; next} c==1' "$f")
