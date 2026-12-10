@@ -9,7 +9,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ### Fixed
 
-- A killed coordinator's registration in `${WF_RUNS_DIR:-~/.claude/aw-runs}` no longer stays for good: every `register.sh write` (each Run start or resume in an Orca chat) removes the registrations whose chat `orca agent list` no longer lists and that are older than 7 days, and `register.sh prune` does the same by hand. Nothing is removed when Orca's chat list is missing, incomplete or lacks the calling chat (#213).
+- A killed coordinator's registration in `${WF_RUNS_DIR:-~/.claude/aw-runs}` no longer stays for good: every `register.sh write` (each Run start or resume in an Orca chat) removes the registrations whose chat Orca no longer knows (not in `orca agent list`, and `orca agent read` answers `agent_unknown`, so a chat asleep mid-turn keeps its file) and that are older than 7 days; `register.sh prune` does the same by hand. Nothing is removed when Orca's chat list is missing, incomplete or lacks the calling chat, nor a file another chat rewrote meanwhile (#213).
 
 ### Changed
 

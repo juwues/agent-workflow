@@ -13,8 +13,9 @@
 # from the environment only, as a client reads it. The repo: WF_REPO, else the checkout's remotes, else gh.
 # remove: deletes the file when this chat wrote it, or when it names no chat (unreadable); a Run resumed in another
 # chat owns it then: kept.
-# prune: removes each registration whose chat `orca agent list` does not list (killed, or its session lost) and whose
-# `written` is more than 7 days old (a chat asleep mid-turn is not listed either), one `pruned: <file> (…)` line each.
+# prune: removes each registration whose chat is gone (killed, or its session lost): `orca agent list` does not list it,
+# `orca agent read` answers agent_unknown (a chat asleep mid-turn is not listed but still readable), and its `written`
+# is more than 7 days old; one `pruned: <file> (…)` line each.
 # Only when the list can be trusted: orca answers ok with a complete agents list of this machine that, in an Orca chat,
 # names this chat; else nothing goes and it says `prune skipped: <reason>`. Files that do not parse, or lack a chat id
 # or a parsable `written`, stay. write prunes after writing; its exit does not depend on the prune.
@@ -23,7 +24,7 @@ set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../../bin/lib.sh
 . "$DIR/../../bin/lib.sh"
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 STALE_DAYS=7
 dir=${WF_RUNS_DIR:-$HOME/.claude/aw-runs}
@@ -31,7 +32,7 @@ sid=${ORCA_AGENT_SESSION_ID:-}
 
 # prune [<file to keep>]: see the header. Prints a line per removed file; 1 when skipped or a removal failed.
 prune() {
-  local keep=${1:-} list ids f rec owner written old failed=0
+  local keep=${1:-} list ids f rec owner written old gone failed=0
   [ -d "$dir" ] || return 0
   list=$(orca agent list --json 2>/dev/null) || { echo "prune skipped: orca agent list failed" >&2; return 1; }
   # complete: ok, an agents array, not truncated, and this machine's host in scope (ORCA_ENVIRONMENT can point elsewhere)
@@ -49,8 +50,14 @@ prune() {
       | @tsv' "$f" 2>/dev/null) || continue
     IFS=$'\t' read -r owner written old <<<"$rec"
     [ "$old" = true ] || continue
+    case "$owner" in *[!A-Za-z0-9-]* | -*) continue ;; esac # not an id Orca prints: never asked about
     grep -qxF -- "$owner" <<<"$ids" && continue
-    if rm "$f" 2>/dev/null; then echo "pruned: $f (chat $owner not listed, written $written)"
+    # not listed is no proof (a chat asleep mid-turn is not listed, yet readable): gone only when Orca does not know it
+    gone=$(orca agent read --id "$owner" --json 2>/dev/null | jq -r 'select(.ok == false) | .error.code // empty' 2>/dev/null)
+    [ "$gone" = agent_unknown ] || continue
+    # another chat may have resumed the Run and rewritten the file while Orca answered: remove only what was judged
+    [ "$(jq -r '[.orca_session_id, (.written | tostring)] | @tsv' "$f" 2>/dev/null)" = "$owner"$'\t'"$written" ] || continue
+    if rm "$f" 2>/dev/null; then echo "pruned: $f (chat $owner unknown to Orca, written $written)"
     elif [ -e "$f" ]; then echo "register.sh: cannot remove $f" >&2; failed=1
     fi # gone already: another prune took it
   done
