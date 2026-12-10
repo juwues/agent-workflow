@@ -55,7 +55,11 @@ fi
 for f in $suites; do
   n=$((n + 1))
   if [ "$jobs" -gt 1 ]; then
-    while [ ! -f "$R/$n.sec" ] && kill -0 "$xpid" 2>/dev/null; do sleep 1; done
+    # a hung suite names itself: one line per 2 minutes while the loop waits on it (a cancelled CI runner leaves no other log)
+    w=0
+    while [ ! -f "$R/$n.sec" ] && kill -0 "$xpid" 2>/dev/null; do
+      sleep 1; w=$((w + 1)); [ $((w % 120)) -ne 0 ] || echo "wait  $f (${w}s)"
+    done
     if [ -f "$R/$n.sec" ]; then
       out=$(cat "$R/$n.out"); rc=$(cat "$R/$n.rc"); sec=$(cat "$R/$n.sec")
     else out="test.sh: the worker for this suite did not run (TEST_JOBS=$jobs)"; rc=1; sec=0; fi

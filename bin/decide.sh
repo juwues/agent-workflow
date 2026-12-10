@@ -221,6 +221,7 @@ case "$cmd" in
       post "$1" "$tmp"; gh issue edit "$1" --add-label agent-decided >/dev/null
     fi
     rm -f "$tmp"; echo "D$id"
+    [ "$cmd" != record ] || echo "decide.sh: write the issue body entry under D$id (a body entry made first and numbered by hand drifts from this comment)" >&2
     ;;
   answer|resolve)
     [ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: $cmd <issue> <text> [D<k>]"
