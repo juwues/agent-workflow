@@ -7,6 +7,8 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-10
+
 ### Fixed
 
 - A CI job that GitHub dropped from the queue without ever giving it a runner (a runner-less cancel: cancelled, no runner, no steps, 10+ min queued, in a run that concluded failure, proven from the jobs API) no longer reads as a red gate. `merge-pr.sh prep` and `release.sh` (the wait for the release commit's CI, a resume included) rerun its run once (`gh run rerun <run> --failed`, while the run is on attempt 1) and wait for the rerun's own result. Dropped again, with `WF_NO_WAIT_CI=1` or before a cut, they stop with a distinct message that names the rerun command. A real failure, a timeout, a cancel with steps and a run cancelled by a newer push read as before (#207).
