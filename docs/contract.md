@@ -169,7 +169,8 @@ Agent-to-agent progress, outside the work tree, written by `decide.sh log` and d
   repo, replaces the older file. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a
   registration; it ignores a file that does not parse. A killed coordinator never removes its file: agent-workflow
   prunes it at every `register.sh write` (any chat, any repo) once its chat is gone (`orca agent list` does not list
-  it and `orca agent read` answers `agent_unknown`) and its `written` is more than 7 days old; until then the client
+  it and `orca agent show` answers `agent_unknown` or shows it in no place: closed; Orca keeps a closed chat readable, so
+  `orca agent read` proves nothing) and its `written` is more than 7 days old; until then the client
   skips it (below).
 - **Choosing the chat**: of the repo's registrations, the client skips each whose `orca_session_id` `orca agent list`
   does not list (a killed coordinator's file stays up to the prune above) and sends to the newest `written` of the rest.

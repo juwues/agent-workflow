@@ -13,9 +13,10 @@
 # from the environment only, as a client reads it. The repo: WF_REPO, else the checkout's remotes, else gh.
 # remove: deletes the file when this chat wrote it, or when it names no chat (unreadable); a Run resumed in another
 # chat owns it then: kept.
-# prune: removes each registration whose chat is gone (killed, or its session lost): `orca agent list` does not list it,
-# `orca agent read` answers agent_unknown (a chat asleep mid-turn is not listed but still readable), and its `written`
-# is more than 7 days old; one `pruned: <file> (…)` line each. It asks this machine's Orca (`--environment local`).
+# prune: removes each registration whose chat is gone (killed, closed, or its session lost): `orca agent list` does not
+# list it, `orca agent show` answers agent_unknown or shows it in no place (Orca keeps a closed chat readable, so `agent
+# read` proves nothing; a chat asleep mid-turn is not listed but still has a place), and its `written` is more than 7
+# days old; one `pruned: <file> (…)` line each. It asks this machine's Orca (`--environment local`).
 # Only when the list can be trusted: orca answers ok with a complete agents list of this machine that, in an Orca chat,
 # names this chat; else nothing goes and it says `prune skipped: <reason>`. Files that do not parse, or lack a chat id
 # or a parsable `written`, stay. write prunes after writing; its exit does not depend on the prune.
@@ -24,7 +25,7 @@ set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../../bin/lib.sh
 . "$DIR/../../bin/lib.sh"
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 STALE_DAYS=7
 dir=${WF_RUNS_DIR:-$HOME/.claude/aw-runs}
@@ -52,14 +53,15 @@ prune() {
     [ "$old" = true ] || continue
     case "$owner" in *[!A-Za-z0-9-]* | -*) continue ;; esac # not an id Orca prints: never asked about
     grep -qxF -- "$owner" <<<"$ids" && continue
-    # not listed is no proof (a chat asleep mid-turn is not listed, yet readable): gone only when Orca does not know it
-    # (the real CLI exits 1 with that answer, so only the JSON counts)
-    verdict=$(orca agent read --id "$owner" --environment local --limit 1 --json 2>/dev/null |
-      jq -r 'if .ok == true then "known" elif .ok == false then (.error.code // "error") else empty end' 2>/dev/null)
+    # not listed is no proof (a chat asleep mid-turn is not listed, yet open): gone only when Orca does not know the chat
+    # (agent_unknown) or shows it in no place (closed). The real CLI exits 1 on agent_unknown, so only the JSON counts.
+    verdict=$(orca agent show --id "$owner" --environment local --json 2>/dev/null |
+      jq -r 'if .ok == true then (if (.result.places | type) == "array" then (if (.result.places | length) == 0 then "closed" else "open" end) else empty end)
+        elif .ok == false then (.error.code // "error") else empty end' 2>/dev/null)
     case "$verdict" in
-      agent_unknown) ;;
-      '') echo "register.sh: kept $f: orca agent read gave no verdict on chat $owner" >&2; failed=1; continue ;;
-      *) continue ;; # known, or another error: no proof
+      agent_unknown | closed) ;;
+      '') echo "register.sh: kept $f: orca agent show gave no verdict on chat $owner" >&2; failed=1; continue ;;
+      *) continue ;; # open, or another error: no proof
     esac
     # another chat may resume the Run and rewrite the file meanwhile: move it aside (atomic), check it is still what was
     # judged, and put a newer registration back unless an even newer one took the name
@@ -69,7 +71,7 @@ prune() {
       continue # gone already: another prune took it
     fi
     if [ "$(jq -r '[.orca_session_id, (.written | tostring)] | @tsv' "$aside" 2>/dev/null)" = "$owner"$'\t'"$written" ]; then
-      rm -f "$aside"; echo "pruned: $f (chat $owner unknown to Orca, written $written)"
+      rm -f "$aside"; echo "pruned: $f (chat $owner gone from Orca, written $written)"
     else
       ln "$aside" "$f" 2>/dev/null; rm -f "$aside"
     fi

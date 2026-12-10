@@ -9,10 +9,12 @@ export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude 
 export WF_RUNS_DIR="$T/runs" WF_REPO=acme/widgets
 export ORCA_STRUCTURED_SESSION=1 ORCA_AGENT_SESSION_ID=11111111-2222-3333-4444-555555555555
 # a stubbed orca (never the machine's real chats); both calls must name this machine's Orca (`--environment local`).
-# `agent list --json` prints $T/orca-out and exits with $T/orca-rc. `agent read --id <id> --json` answers like the real
-# CLI for an unknown chat (the agent_unknown envelope, exit 1), unless $T/read/<id> exists: then it prints that file
-# (an asleep chat: ok true) and exits with $T/read-rc; $T/rewrite (a path) is rewritten first, as a resume would.
-mkdir -p "$T/stub" "$T/read"
+# `agent list --json` prints $T/orca-out and exits with $T/orca-rc. `agent show --id <id> --json` answers like the real
+# CLI for an unknown chat (the agent_unknown envelope, exit 1), unless $T/show/<id> exists: then it prints that file (a
+# closed chat: ok true, places []; an asleep or open one: ok true, one place) and exits with $T/show-rc; $T/rewrite (a
+# path) is rewritten first, as a resume would. `agent read` is not stubbed: prune must not use it (Orca keeps closed
+# chats readable), so a call to it exits 2.
+mkdir -p "$T/stub" "$T/show"
 cat >"$T/stub/orca" <<EOF
 #!/bin/sh
 T='$T'
@@ -20,9 +22,9 @@ case " \$* " in *" --environment local "*) ;; *) exit 2 ;; esac
 case " \$* " in *" --json "*) ;; *) exit 2 ;; esac
 case "\$1 \$2" in
 "agent list") cat "\$T/orca-out" 2>/dev/null; exit "\$(cat "\$T/orca-rc" 2>/dev/null || echo 0)" ;;
-"agent read") [ "\$3" = --id ] || exit 2; id=\$4
+"agent show") [ "\$3" = --id ] || exit 2; id=\$4
   if [ -e "\$T/rewrite" ]; then printf '{"orca_session_id": "%s", "written": "%s"}' 77777777-0000-0000-0000-000000000000 2020-02-02T00:00:00Z >"\$(cat "\$T/rewrite")"; fi
-  if [ -e "\$T/read/\$id" ]; then cat "\$T/read/\$id"; exit "\$(cat "\$T/read-rc" 2>/dev/null || echo 0)"; fi
+  if [ -e "\$T/show/\$id" ]; then cat "\$T/show/\$id"; exit "\$(cat "\$T/show-rc" 2>/dev/null || echo 0)"; fi
   printf '{"id":"37b8c208","ok":false,"error":{"code":"agent_unknown","message":"No agent %s on this Orca. If it runs on another host, run this there or add --environment <host>.","data":{"effectsApplied":false}},"_meta":{"runtimeId":"9073f661"}}\\n' "\$id"
   exit 1 ;;
 *) exit 2 ;;
@@ -89,7 +91,7 @@ eq "remove of a missing registration: exit 0, none" "$code/$out" "0/none: $WF_RU
 out=$(WF_RUNS_DIR="$T/never" bash "$R" remove run_x 2>&1); code=$?
 eq "remove with no directory: exit 0, none, nothing created" "$code/$([ -e "$T/never" ] && echo made || echo absent)" "0/absent"
 
-# ---- prune: a killed coordinator's registration (chat not listed, unknown to Orca, written more than 7 days ago) ----
+# ---- prune: a killed coordinator's registration (chat not listed, gone from Orca, written more than 7 days ago) ----
 P="$T/prune"; OLD=2020-01-01T00:00:00Z; NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 DEAD=dddddddd-0000-0000-0000-000000000000; LIVE=$ORCA_AGENT_SESSION_ID
 reg() { mkdir -p "$P"; jq -n --arg r "$1" --arg s "$2" --arg w "$3" '{run: $r, repo: "acme/widgets", orca_session_id: $s, written: $w}' >"$P/$1.json"; }
@@ -106,25 +108,34 @@ reg locked "$DEAD" "$OLD"; chmod 000 "$P/locked.json"
 reg tmp "$DEAD" "$OLD"; mv "$P/tmp.json" "$P/.register.abc123"
 reg notes "$DEAD" "$OLD"; mv "$P/notes.json" "$P/notes.txt"
 out=$(prune 2>&1); code=$?
-eq "prune: exit 0, one line for the removed file" "$code/$out" "0/pruned: $P/dead_old.json (chat $DEAD unknown to Orca, written $OLD)"
+eq "prune: exit 0, one line for the removed file" "$code/$out" "0/pruned: $P/dead_old.json (chat $DEAD gone from Orca, written $OLD)"
 eq "prune: only the killed coordinator's file is gone" "$(pfiles)" ".register.abc123 array.json bad_written.json dead_new.json junk.json live_old.json locked.json no_written.json notes.txt"
 out=$(prune 2>&1); code=$?
 eq "prune again: exit 0, nothing removed, silent" "$code/$out/$(pfiles | wc -w | tr -d ' ')" "0//9"
 chmod 644 "$P/locked.json"; rm -f "$P/locked.json"
 
-# not listed but still known to Orca (asleep mid-turn: `agent read` answers): kept, whatever its age
+# not listed but still open in Orca (asleep mid-turn: `agent show` gives a place): kept, whatever its age
 ASLEEP=aaaaaaaa-0000-0000-0000-000000000000
-reg asleep_old "$ASLEEP" "$OLD"; printf '{"ok": true, "result": {"orcaSessionId": "%s", "kind": "chat", "entries": []}}' "$ASLEEP" >"$T/read/$ASLEEP"
+place() { printf '{"ok": true, "result": {"orcaSessionId": "%s", "kind": "chat", "places": [{"orcaSessionId": "%s", "kind": "chat", "state": "done"}]}}' "$1" "$1"; }
+reg asleep_old "$ASLEEP" "$OLD"; place "$ASLEEP" >"$T/show/$ASLEEP"
 out=$(prune 2>&1); code=$?
-eq "a chat asleep (not listed, readable): kept" "$code/$out/$([ -e "$P/asleep_old.json" ] && echo kept)" "0//kept"
-# `agent read` fails or answers another error: no proof the chat is gone, kept
-printf 'Error: socket closed\n' >"$T/read/$ASLEEP"; echo 1 >"$T/read-rc"
+eq "a chat asleep (not listed, one place): kept" "$code/$out/$([ -e "$P/asleep_old.json" ] && echo kept)" "0//kept"
+# closed (Orca keeps it readable, but `agent show` gives no place): gone, with `agent read` never asked
+printf '{"ok": true, "result": {"orcaSessionId": "%s", "kind": "chat", "places": []}}' "$ASLEEP" >"$T/show/$ASLEEP"
 out=$(prune 2>&1); code=$?
-eq "agent read fails: kept, exit 1, said so" "$code/$(printf '%s' "$out" | grep -c 'gave no verdict on chat')/$([ -e "$P/asleep_old.json" ] && echo kept)" "1/1/kept"
-printf '{"ok": false, "error": {"code": "runtime_unavailable"}}' >"$T/read/$ASLEEP"; echo 0 >"$T/read-rc"
+eq "a closed chat (not listed, places []): pruned, exit 0" "$code/$out/$([ -e "$P/asleep_old.json" ] && echo kept || echo gone)" "0/pruned: $P/asleep_old.json (chat $ASLEEP gone from Orca, written $OLD)/gone"
+# `agent show` fails, answers another error, or something unparsable (no places array): no proof the chat is gone, kept
+reg asleep_old "$ASLEEP" "$OLD"
+printf 'Error: socket closed\n' >"$T/show/$ASLEEP"; echo 1 >"$T/show-rc"
 out=$(prune 2>&1); code=$?
-eq "agent read with another error code: kept" "$code/$([ -e "$P/asleep_old.json" ] && echo kept)" "0/kept"
-rm -f "$P/asleep_old.json" "$T/read/$ASLEEP"
+eq "agent show fails: kept, exit 1, said so" "$code/$(printf '%s' "$out" | grep -c 'gave no verdict on chat')/$([ -e "$P/asleep_old.json" ] && echo kept)" "1/1/kept"
+printf '{"ok": true, "result": {"orcaSessionId": "%s", "kind": "chat"}}' "$ASLEEP" >"$T/show/$ASLEEP"; echo 0 >"$T/show-rc"
+out=$(prune 2>&1); code=$?
+eq "agent show ok without a places array: kept, exit 1, said so" "$code/$(printf '%s' "$out" | grep -c 'gave no verdict on chat')/$([ -e "$P/asleep_old.json" ] && echo kept)" "1/1/kept"
+printf '{"ok": false, "error": {"code": "runtime_unavailable"}}' >"$T/show/$ASLEEP"
+out=$(prune 2>&1); code=$?
+eq "agent show with another error code: kept" "$code/$([ -e "$P/asleep_old.json" ] && echo kept)" "0/kept"
+rm -f "$P/asleep_old.json" "$T/show/$ASLEEP" "$T/show-rc"
 # a chat id Orca could misread as an option or a path: never asked about, kept
 reg odd_old "--json" "$OLD"; reg odd2_old "../x" "$OLD"
 out=$(prune 2>&1); code=$?
