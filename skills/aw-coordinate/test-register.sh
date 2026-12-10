@@ -8,19 +8,23 @@ T=$(mktemp -d); trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude settings
 export WF_RUNS_DIR="$T/runs" WF_REPO=acme/widgets
 export ORCA_STRUCTURED_SESSION=1 ORCA_AGENT_SESSION_ID=11111111-2222-3333-4444-555555555555
-# a stubbed orca (never the machine's real chats). `agent list --json` prints $T/orca-out and exits with $T/orca-rc.
-# `agent read --id <id> --json` answers agent_unknown, unless $T/read/<id> exists: then it prints that file (an asleep
-# chat: ok true) and exits with $T/read-rc; $T/rewrite (a path) is rewritten first, as a resume in another chat would.
+# a stubbed orca (never the machine's real chats); both calls must name this machine's Orca (`--environment local`).
+# `agent list --json` prints $T/orca-out and exits with $T/orca-rc. `agent read --id <id> --json` answers like the real
+# CLI for an unknown chat (the agent_unknown envelope, exit 1), unless $T/read/<id> exists: then it prints that file
+# (an asleep chat: ok true) and exits with $T/read-rc; $T/rewrite (a path) is rewritten first, as a resume would.
 mkdir -p "$T/stub" "$T/read"
 cat >"$T/stub/orca" <<EOF
 #!/bin/sh
 T='$T'
+case " \$* " in *" --environment local "*) ;; *) exit 2 ;; esac
+case " \$* " in *" --json "*) ;; *) exit 2 ;; esac
 case "\$1 \$2" in
-"agent list") [ "\$3" = --json ] || exit 2; cat "\$T/orca-out" 2>/dev/null; exit "\$(cat "\$T/orca-rc" 2>/dev/null || echo 0)" ;;
-"agent read") [ "\$3 \$5" = "--id --json" ] || exit 2
+"agent list") cat "\$T/orca-out" 2>/dev/null; exit "\$(cat "\$T/orca-rc" 2>/dev/null || echo 0)" ;;
+"agent read") [ "\$3" = --id ] || exit 2; id=\$4
   if [ -e "\$T/rewrite" ]; then printf '{"orca_session_id": "%s", "written": "%s"}' 77777777-0000-0000-0000-000000000000 2020-02-02T00:00:00Z >"\$(cat "\$T/rewrite")"; fi
-  if [ -e "\$T/read/\$4" ]; then cat "\$T/read/\$4"; exit "\$(cat "\$T/read-rc" 2>/dev/null || echo 0)"; fi
-  printf '{"ok": false, "error": {"code": "agent_unknown", "message": "No agent %s on this Orca."}}\\n' "\$4" ;;
+  if [ -e "\$T/read/\$id" ]; then cat "\$T/read/\$id"; exit "\$(cat "\$T/read-rc" 2>/dev/null || echo 0)"; fi
+  printf '{"id":"37b8c208","ok":false,"error":{"code":"agent_unknown","message":"No agent %s on this Orca. If it runs on another host, run this there or add --environment <host>.","data":{"effectsApplied":false}},"_meta":{"runtimeId":"9073f661"}}\\n' "\$id"
+  exit 1 ;;
 *) exit 2 ;;
 esac
 EOF
@@ -116,7 +120,7 @@ eq "a chat asleep (not listed, readable): kept" "$code/$out/$([ -e "$P/asleep_ol
 # `agent read` fails or answers another error: no proof the chat is gone, kept
 printf 'Error: socket closed\n' >"$T/read/$ASLEEP"; echo 1 >"$T/read-rc"
 out=$(prune 2>&1); code=$?
-eq "agent read fails: kept" "$code/$([ -e "$P/asleep_old.json" ] && echo kept)" "0/kept"
+eq "agent read fails: kept, exit 1, said so" "$code/$(printf '%s' "$out" | grep -c 'gave no verdict on chat')/$([ -e "$P/asleep_old.json" ] && echo kept)" "1/1/kept"
 printf '{"ok": false, "error": {"code": "runtime_unavailable"}}' >"$T/read/$ASLEEP"; echo 0 >"$T/read-rc"
 out=$(prune 2>&1); code=$?
 eq "agent read with another error code: kept" "$code/$([ -e "$P/asleep_old.json" ] && echo kept)" "0/kept"
@@ -130,7 +134,7 @@ rm -f "$P/odd_old.json" "$P/odd2_old.json"
 reg dead_old "$DEAD" "$OLD"; echo "$P/dead_old.json" >"$T/rewrite"
 out=$(prune 2>&1); code=$?
 rm -f "$T/rewrite"
-eq "rewritten during the check: kept, the new content" "$code/$out/$(jq -r .orca_session_id "$P/dead_old.json")" "0//77777777-0000-0000-0000-000000000000"
+eq "rewritten during the check: kept, the new content, no aside file left" "$code/$out/$(jq -r .orca_session_id "$P/dead_old.json")/$(ls -A "$P" | grep -c '^\.prune\.')" "0//77777777-0000-0000-0000-000000000000/0"
 rm -f "$P/dead_old.json"
 
 # the chat list cannot be trusted: nothing removed, exit 1, a `prune skipped:` line on stderr

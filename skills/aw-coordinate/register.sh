@@ -15,7 +15,7 @@
 # chat owns it then: kept.
 # prune: removes each registration whose chat is gone (killed, or its session lost): `orca agent list` does not list it,
 # `orca agent read` answers agent_unknown (a chat asleep mid-turn is not listed but still readable), and its `written`
-# is more than 7 days old; one `pruned: <file> (…)` line each.
+# is more than 7 days old; one `pruned: <file> (…)` line each. It asks this machine's Orca (`--environment local`).
 # Only when the list can be trusted: orca answers ok with a complete agents list of this machine that, in an Orca chat,
 # names this chat; else nothing goes and it says `prune skipped: <reason>`. Files that do not parse, or lack a chat id
 # or a parsable `written`, stay. write prunes after writing; its exit does not depend on the prune.
@@ -32,9 +32,9 @@ sid=${ORCA_AGENT_SESSION_ID:-}
 
 # prune [<file to keep>]: see the header. Prints a line per removed file; 1 when skipped or a removal failed.
 prune() {
-  local keep=${1:-} list ids f rec owner written old gone failed=0
+  local keep=${1:-} list ids f rec owner written old verdict aside failed=0
   [ -d "$dir" ] || return 0
-  list=$(orca agent list --json 2>/dev/null) || { echo "prune skipped: orca agent list failed" >&2; return 1; }
+  list=$(orca agent list --environment local --json 2>/dev/null) || { echo "prune skipped: orca agent list failed" >&2; return 1; }
   # complete: ok, an agents array, not truncated, and this machine's host in scope (ORCA_ENVIRONMENT can point elsewhere)
   ids=$(jq -r 'if .ok == true and (.result.agents | type) == "array" and (.result.truncated // false) == false
       and ((.result.hostScope.hostIds // ["local"]) | index("local"))
@@ -53,13 +53,26 @@ prune() {
     case "$owner" in *[!A-Za-z0-9-]* | -*) continue ;; esac # not an id Orca prints: never asked about
     grep -qxF -- "$owner" <<<"$ids" && continue
     # not listed is no proof (a chat asleep mid-turn is not listed, yet readable): gone only when Orca does not know it
-    gone=$(orca agent read --id "$owner" --json 2>/dev/null | jq -r 'select(.ok == false) | .error.code // empty' 2>/dev/null)
-    [ "$gone" = agent_unknown ] || continue
-    # another chat may have resumed the Run and rewritten the file while Orca answered: remove only what was judged
-    [ "$(jq -r '[.orca_session_id, (.written | tostring)] | @tsv' "$f" 2>/dev/null)" = "$owner"$'\t'"$written" ] || continue
-    if rm "$f" 2>/dev/null; then echo "pruned: $f (chat $owner unknown to Orca, written $written)"
-    elif [ -e "$f" ]; then echo "register.sh: cannot remove $f" >&2; failed=1
-    fi # gone already: another prune took it
+    # (the real CLI exits 1 with that answer, so only the JSON counts)
+    verdict=$(orca agent read --id "$owner" --environment local --limit 1 --json 2>/dev/null |
+      jq -r 'if .ok == true then "known" elif .ok == false then (.error.code // "error") else empty end' 2>/dev/null)
+    case "$verdict" in
+      agent_unknown) ;;
+      '') echo "register.sh: kept $f: orca agent read gave no verdict on chat $owner" >&2; failed=1; continue ;;
+      *) continue ;; # known, or another error: no proof
+    esac
+    # another chat may resume the Run and rewrite the file meanwhile: move it aside (atomic), check it is still what was
+    # judged, and put a newer registration back unless an even newer one took the name
+    aside="$dir/.prune.$$.${f##*/}"
+    if ! mv "$f" "$aside" 2>/dev/null; then
+      [ -e "$f" ] && { echo "register.sh: cannot remove $f" >&2; failed=1; }
+      continue # gone already: another prune took it
+    fi
+    if [ "$(jq -r '[.orca_session_id, (.written | tostring)] | @tsv' "$aside" 2>/dev/null)" = "$owner"$'\t'"$written" ]; then
+      rm -f "$aside"; echo "pruned: $f (chat $owner unknown to Orca, written $written)"
+    else
+      ln "$aside" "$f" 2>/dev/null; rm -f "$aside"
+    fi
   done
   return "$failed"
 }
