@@ -31,7 +31,7 @@ Light UI without a UX decision only: ASCII for desktop and mobile width. A struc
 - [ ] <the profile's default ACs for UI, adapted>
 
 **Technical**
-- [ ] <what the build must also guarantee that the user cannot see: persistence, migration, sync, performance, tests; delete the list when empty>
+- [ ] <what the build must also guarantee that the user cannot see: persistence, migration, sync, performance, tests; a time budget is measured first under the gate's load and counts work (CPU time, items) rather than wall time; delete the list when empty>
 
 ## Out of scope
 Things someone might expect that this issue deliberately does not do.
