@@ -158,21 +158,22 @@ Agent-to-agent progress, outside the work tree, written by `decide.sh log` and d
 
 | What | String |
 |---|---|
-| a client tells a running coordinator that feedback arrived or an issue should start | `orca agent send <orca_session_id> "tandem push: <owner/repo>#<n> <feedback\|start>"`: the first line exactly this; lines after it are free text the coordinator reads as information. One issue per message, sent to the registration of that repo with the newest `written` |
+| a client tells a running coordinator that feedback arrived or an issue should start | `orca agent send <orca_session_id> "tandem push: <owner/repo>#<n> <feedback\|start>"`: the first line exactly this; lines after it are free text the coordinator reads as information. One issue per message, sent to the chat of that repo's registration (see "Choosing the chat") |
 | the registration a coordinator in an Orca chat writes | `${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json`, one JSON object `{"run": "<run_id>", "repo": "<owner>/<repo>", "orca_session_id": "<id as orca agent list prints it>", "written": "<YYYY-MM-DDTHH:MM:SSZ>"}` |
 | no Run: the client launches a coordinator | the prompt `/aw-coordinate #<n> …` (one `#<n>` per issue) |
 | skills a client may show or launch | `/aw-coordinate`, `/aw-ui-design`, `/aw-specify`, `/aw-build` (all skills carry the prefix `aw-`) |
 
 - **Lifetime**: the coordinator writes its registration right after `run-create`, again after `run-use` (a Run resumed in
   another chat overwrites it), and removes it when the Run ends (nothing of it waits on the user any more); a chat
-  removes only a file it wrote itself. A new Run of the same chat in the same repo replaces that chat's older file
-  there. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a registration; it ignores
-  a file that does not parse.
+  removes only a file it wrote itself. A chat is bound to one Run, so it holds one registration: its next Run, in any
+  repo, replaces the older file. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a
+  registration; it ignores a file that does not parse.
+- **Choosing the chat**: of the repo's registrations, the client skips each whose `orca_session_id` `orca agent list`
+  does not list (a killed coordinator's file stays behind) and sends to the newest `written` of the rest.
 - **No registration** for the repo (the coordinator runs in a terminal or in subagent mode, where `orca agent send` cannot
   reach it, or no coordinator runs): the client sends nothing and shows "not pushed: no coordinator chat registered for
   <owner/repo>"; the answer waits for the coordinator's next sweep (with no Run at all, the launch row applies).
-- **Send fails** (a stale registration of a chat that is gone, e.g. a killed coordinator): the client tries the repo's
-  next-newest registration, each chat at most once per Push; when none accepts, it shows "not pushed" with Orca's last
-  error.
+- **Send fails**: the client shows "not pushed" with Orca's error and sends to no other chat (another chat coordinates
+  other issues).
 - Contract v1 sent the Push as `orca orchestration send --to run:<id> --type status`; Orca refuses that from a process
   without a terminal, and a status mail never wakes the coordinator. The coordinator still reads such a mail.

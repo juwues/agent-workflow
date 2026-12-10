@@ -33,12 +33,11 @@ ORCA_AGENT_SESSION_ID=99999999-0000-0000-0000-000000000000 bash "$R" write run_o
 bash "$R" write run_new >/dev/null 2>&1
 eq "a chat holds one registration: run_abc gone, the other chat's kept" "$(files)" "run_new.json run_other.json"
 
-# a second Run of the same chat for another repo keeps the first (it may still wait on the user)
+# a chat is bound to one Run: a new Run of the same chat in another repo replaces it too (the chat drops pushes for a
+# repo it no longer coordinates)
 WF_REPO=acme/gadgets bash "$R" write run_g >/dev/null 2>&1
-eq "same chat, other repo: both kept" "$(files)" "run_g.json run_new.json run_other.json"
-WF_REPO=acme/gadgets bash "$R" write run_g2 >/dev/null 2>&1
-eq "same chat, same repo again: only its older file goes" "$(files)" "run_g2.json run_new.json run_other.json"
-rm -f "$WF_RUNS_DIR/run_g2.json"
+eq "same chat, other repo: replaced" "$(files)/$(jq -r .repo "$WF_RUNS_DIR/run_g.json")" "run_g.json run_other.json/acme/gadgets"
+bash "$R" write run_new >/dev/null 2>&1
 
 # junk in the directory: skipped by the prune, never deleted, the write still succeeds
 printf 'not json' >"$WF_RUNS_DIR/junk.json"; printf '{}' >"$WF_RUNS_DIR/locked.json"; chmod 000 "$WF_RUNS_DIR/locked.json"
@@ -54,6 +53,10 @@ eq "remove: exit 0, the file is gone" "$code/$out/$(files)" "0/removed: $WF_RUNS
 ORCA_AGENT_SESSION_ID=77777777-0000-0000-0000-000000000000 bash "$R" write run_new2 >/dev/null 2>&1
 out=$(bash "$R" write run_new2 >/dev/null 2>&1; ORCA_AGENT_SESSION_ID=77777777-0000-0000-0000-000000000000 bash "$R" remove run_new2 2>&1); code=$?
 eq "remove by a chat that no longer owns the file: exit 0, kept" "$code/$(printf '%s' "$out" | grep -c '^kept: ')/$(jq -r .orca_session_id "$WF_RUNS_DIR/run_new2.json")" "0/1/$ORCA_AGENT_SESSION_ID"
+# an unreadable registration names no chat: remove deletes it
+printf '{"run": "run_bad"' >"$WF_RUNS_DIR/run_bad.json"
+out=$(bash "$R" remove run_bad 2>&1); code=$?
+eq "remove of an unparsable registration: exit 0, removed" "$code/$(printf '%s' "$out" | grep -c '^removed: ')/$([ -e "$WF_RUNS_DIR/run_bad.json" ] && echo there)" "0/1/"
 out=$(env -u ORCA_AGENT_SESSION_ID bash "$R" remove run_new2 2>&1); code=$?
 eq "remove outside a chat: exit 0, kept" "$code/$(printf '%s' "$out" | grep -c '^kept: ')/$([ -e "$WF_RUNS_DIR/run_new2.json" ] && echo there)" "0/1/there"
 bash "$R" remove run_new2 >/dev/null 2>&1
