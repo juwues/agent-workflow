@@ -164,13 +164,15 @@ Agent-to-agent progress, outside the work tree, written by `decide.sh log` and d
 | skills a client may show or launch | `/aw-coordinate`, `/aw-ui-design`, `/aw-specify`, `/aw-build` (all skills carry the prefix `aw-`) |
 
 - **Lifetime**: the coordinator writes its registration right after `run-create`, again after `run-use` (a Run resumed in
-  another chat overwrites it), and removes it when the Run ends (nothing of it waits on the user any more). A chat holds one registration: a new Run in the same
-  chat replaces the older file. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a
-  registration; it ignores a file that does not parse.
+  another chat overwrites it), and removes it when the Run ends (nothing of it waits on the user any more); a chat
+  removes only a file it wrote itself. A new Run of the same chat in the same repo replaces that chat's older file
+  there. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a registration; it ignores
+  a file that does not parse.
 - **No registration** for the repo (the coordinator runs in a terminal or in subagent mode, where `orca agent send` cannot
   reach it, or no coordinator runs): the client sends nothing and shows "not pushed: no coordinator chat registered for
   <owner/repo>"; the answer waits for the coordinator's next sweep (with no Run at all, the launch row applies).
-- **Send fails** (a stale registration of a chat that is gone): the client shows "not pushed" with Orca's error and does
-  not retry another chat.
+- **Send fails** (a stale registration of a chat that is gone, e.g. a killed coordinator): the client tries the repo's
+  next-newest registration, each chat at most once per Push; when none accepts, it shows "not pushed" with Orca's last
+  error.
 - Contract v1 sent the Push as `orca orchestration send --to run:<id> --type status`; Orca refuses that from a process
   without a terminal, and a status mail never wakes the coordinator. The coordinator still reads such a mail.
