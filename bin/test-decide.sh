@@ -408,6 +408,7 @@ eq "the usage lists held" "$(bash "$D" | grep -c 'held  #<n>: label on-hold. (th
 # shape (round: the Overview example of docs/decision-format.md; look: the Build skill's template); <name>.json is what a
 # client reads from it (contract_reader.py). Regenerate with --write-fixtures; a client vendors the directory.
 ROOT=$(cd "$DIR/.." && pwd); FIX="$ROOT/docs/contract-fixtures"; G="$T/golden"; mkdir -p "$G"; rm -rf "$T/logs"
+CONTRACT=2 # the board client contract version: the title of docs/contract.md, manifest.json and answers.json
 posts() { name=$1; shift; : >"$T/posted"; "$@" >/dev/null 2>&1; cp "$T/posted" "$G/$name.md"; } # posts <name> <command...>
 writers=""; fixture() { writers="$writers$1"$'\t'"$2"$'\n'; } # fixture <name> <writer>
 cat >"$T/f-multi.md" <<'REQ'
@@ -435,6 +436,12 @@ mkdir -p "$T/clock"; printf '#!/bin/sh\ncat "%s/clock/now"\n' "$T" >"$T/clock/da
 echo 2026-01-05T09:30Z >"$T/clock/now"; PATH="$T/clock:$PATH" bash "$D" log 7 "Build started on feat/7-setup-shell"
 echo 2026-01-05T10:12Z >"$T/clock/now"; PATH="$T/clock:$PATH" bash "$D" log 7 "PR: https://github.com/acme/widgets/pull/8"
 cp "$T/logs/acme/widgets/7.md" "$G/coordination-log.md"; fixture coordination-log "decide.sh log"; rm -rf "$T/logs"
+# the registration a coordinator in an Orca chat writes (register.sh write), with the same fixed clock; not a comment, so
+# it is no `fixtures` entry: the manifest names it under `registration`
+echo 2026-01-05T09:31:00Z >"$T/clock/now"
+WF_RUNS_DIR="$T/runs" WF_REPO=acme/widgets ORCA_STRUCTURED_SESSION=1 ORCA_AGENT_SESSION_ID=3540ecf3-47c3-4876-b825-81bf5d6b3595 \
+  PATH="$T/clock:$PATH" bash "$ROOT/skills/aw-coordinate/register.sh" write run_0a1b2c3d4e5f >/dev/null
+cp "$T/runs/run_0a1b2c3d4e5f.json" "$G/registration.json"; rm -rf "$T/runs"
 # exemplars: the documented shapes an agent fills in
 awk '/^```markdown$/ {on = 1; next} on && /^```$/ {exit} on' "$ROOT/docs/decision-format.md" >"$G/round.md"; fixture round "the Overview example of docs/decision-format.md"
 eq "the round exemplar passes the overview check" "$(rc bash "$D" check "$G/round.md")" 0
@@ -475,17 +482,18 @@ ans verdict request-single 'Decision D1: Approve: merge' null null '{"verdict": 
 ans verdict request-single 'Decision D1: Hold' null null '{"verdict": "hold", "note": ""}'
 ans verdict request-single 'Decision D1: Send back. the header is cut off on a phone' null null '{"verdict": "send-back", "note": "the header is cut off on a phone"}'
 ans round-reaction request-multi $'R1:\n- pick: 1C, 2B\n- reject: 1A\n\ncalmer please' null null '{"round": 1, "round_picks": ["1C", "2B"], "round_rejects": ["1A"], "comment": "calmer please"}'
-jq -s '{contract: 1, answers: .}' "$T/answers.jsonl" >"$G/answers.json"
+jq -s --argjson v "$CONTRACT" '{contract: $v, answers: .}' "$T/answers.jsonl" >"$G/answers.json"
 eq "answers.json: every form a client builds from picks reads as choices" "$(jq -r '[.answers[] | select(.picks != null and .reads_as == null)] | length' "$G/answers.json")" 0
 eq "answers.json: a PR verdict is passed on as free text, never read as a letter" "$(jq -r '[.answers[] | select(.form == "verdict") | .reads_as] | unique | tojson' "$G/answers.json")" "[null]"
 eq "answers.json: a note and a changed pick are read" "$(jq -r '.answers[3].reads_as' "$G/answers.json")" "1 Shell: C (top stepper), note: but calmer · 2 Heading: A (hidden)"
-printf '%s' "$writers" | jq -Rn '{contract: 1, doc: "docs/contract.md", fixtures: [inputs | split("\t") | {name: .[0], body: "\(.[0]).md", expect: "\(.[0]).json", writer: .[1]}], answers: "answers.json"}' >"$G/manifest.json"
+printf '%s' "$writers" | jq -Rn --argjson v "$CONTRACT" '{contract: $v, doc: "docs/contract.md", fixtures: [inputs | split("\t") | {name: .[0], body: "\(.[0]).md", expect: "\(.[0]).json", writer: .[1]}], answers: "answers.json", registration: "registration.json"}' >"$G/manifest.json"
 eq "the manifest's contract version is the one in the title of docs/contract.md" "$(sed -n 1p "$ROOT/docs/contract.md")" "# Board client contract v$(jq -r .contract "$G/manifest.json")"
 # what the reference reader gets from the exemplars and the log (the request cases are pinned by tandem() above)
 eq "reader: the round's variants, questions and the shot under each" "$(jq -c '[.marker.round, .variants, [.questions[] | [.n, .label, ([.options[] | select(.recommended) | .letter] | join("")), .shots]]]' "$G/round.json")" '[1,["1A","1B","1C","2A","2B"],[[1,"Shell","B",[0]],[2,"Heading","A",[1]]]]'
 eq "reader: the look's fields" "$(jq -c '[.headline, .path, (.checks | length), [.screenshots[] | .viewport + "/" + .state]]' "$G/look.json")" '["the setup sheet keeps back and next in one footer bar","/setup?seed=demo",3,["desktop/step 2","mobile/step 2"]]'
 eq "reader: the log's lines" "$(jq -c '[.lines[] | .at]' "$G/coordination-log.json")" '["2026-01-05T09:30Z","2026-01-05T10:12Z"]'
 eq "reader: the answer without its prefix, a record's title" "$(jq -r .answer "$G/answer.json")/$(jq -r .title "$G/record.json")" "1A 2B/Storage for the export"
+eq "registration: written by register.sh, the fields a client reads" "$(jq -c '[.run, .repo, .orca_session_id, .written, (keys | length)]' "$G/registration.json")" '["run_0a1b2c3d4e5f","acme/widgets","3540ecf3-47c3-4876-b825-81bf5d6b3595","2026-01-05T09:31:00Z",4]'
 if [ "$WRITE" = 1 ]; then
   for f in "$G"/*; do [ -s "$f" ] || { echo "FAIL: writer produced an empty $(basename "$f"); fixtures not written"; exit 1; }; done
   mkdir -p "$FIX"; cp "$G"/* "$FIX"/; echo "wrote $(ls "$G" | wc -l | tr -d ' ') files to docs/contract-fixtures/"

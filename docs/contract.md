@@ -1,10 +1,10 @@
-# Board client contract v1
+# Board client contract v2
 
 What a board client may rely on: the comments agents write on an issue, the labels and statuses they set, the
 coordination log, and the two ways a client reaches a coordinator. [Tandem](https://github.com/juwues/tandem) is the
 reference client; "a client" below means any program that reads issues the way it does.
 
-- **Version**: the number in this title and in `docs/contract-fixtures/manifest.json` (`"contract": 1`). Comments carry
+- **Version**: the number in this title and in `docs/contract-fixtures/manifest.json` (`"contract": 2`). Comments carry
   no version: old comments stay readable, and a client pins the document, not a comment.
 - **Change rule**: every string in a table below is byte-stable. Changing one bumps the version here and in the
   manifest, regenerates the fixtures, and needs a pull request in the reference client before it merges here. Adding a
@@ -23,6 +23,7 @@ read from it:
 | `<name>.json` | the expectation: what `bin/contract_reader.py`, a reader that follows only the rules below, gets from the body |
 | `answers.json` | the replies a client writes: `text` is the comment, `picks` and `notes` are what the user chose in the client (`null`: typed by hand), `reads_as` is how `decide.sh` spells it out against the fixture named in `request` (`null`: passed on as free text) |
 | `manifest.json` | the contract version, the fixtures and the writer of each |
+| `registration.json` | a coordinator's registration (see "Push and launch") as `skills/aw-coordinate/register.sh` writes it; the manifest names it under `registration` |
 
 `bash bin/test-decide.sh --write-fixtures` writes the directory from the real writers (`decide.sh` with a stubbed
 `gh`); the default run fails when a file differs. The round is the example of decision-format.md "Overview" and the
@@ -157,6 +158,19 @@ Agent-to-agent progress, outside the work tree, written by `decide.sh log` and d
 
 | What | String |
 |---|---|
-| a client tells a running coordinator that feedback arrived or an issue should start | `orca orchestration send --to run:<id> --type status --subject "tandem push: <owner/repo>#<n> <feedback\|start>"`, to the newest Run whose coordinator is live in that repo |
+| a client tells a running coordinator that feedback arrived or an issue should start | `orca agent send <orca_session_id> "tandem push: <owner/repo>#<n> <feedback\|start>"`: the first line exactly this; lines after it are free text the coordinator reads as information. One issue per message, sent to the registration of that repo with the newest `written` |
+| the registration a coordinator in an Orca chat writes | `${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json`, one JSON object `{"run": "<run_id>", "repo": "<owner>/<repo>", "orca_session_id": "<id as orca agent list prints it>", "written": "<YYYY-MM-DDTHH:MM:SSZ>"}` |
 | no Run: the client launches a coordinator | the prompt `/aw-coordinate #<n> …` (one `#<n>` per issue) |
 | skills a client may show or launch | `/aw-coordinate`, `/aw-ui-design`, `/aw-specify`, `/aw-build` (all skills carry the prefix `aw-`) |
+
+- **Lifetime**: the coordinator writes its registration right after `run-create`, again after `run-use` (a Run resumed in
+  another chat overwrites it), and removes it when the Run ends (nothing of it waits on the user any more). A chat holds one registration: a new Run in the same
+  chat replaces the older file. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a
+  registration; it ignores a file that does not parse.
+- **No registration** for the repo (the coordinator runs in a terminal or in subagent mode, where `orca agent send` cannot
+  reach it, or no coordinator runs): the client sends nothing and shows "not pushed: no coordinator chat registered for
+  <owner/repo>"; the answer waits for the coordinator's next sweep (with no Run at all, the launch row applies).
+- **Send fails** (a stale registration of a chat that is gone): the client shows "not pushed" with Orca's error and does
+  not retry another chat.
+- Contract v1 sent the Push as `orca orchestration send --to run:<id> --type status`; Orca refuses that from a process
+  without a terminal, and a status mail never wakes the coordinator. The coordinator still reads such a mail.

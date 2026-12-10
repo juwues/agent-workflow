@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Changed
+
+- Board client contract v2: a Push from Tandem is now a chat message, `orca agent send <orca_session_id> "tandem push: <owner/repo>#<n> <feedback|start>"`, which reaches and wakes the coordinator; v1's `orchestration send --type status` was refused from the installed Tandem (no terminal) and never woke anyone. A coordinator in an Orca chat registers its chat for its Run in `${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json` (`skills/aw-coordinate/register.sh write` after `run-create`/`run-use`, `remove` when nothing of the Run waits on the user any more); the golden fixtures gain `registration.json`. A coordinator in a terminal or in subagent mode registers none and gets no Push (#211).
+
 ## [2.7.1] - 2026-12-10
 
 ### Fixed
