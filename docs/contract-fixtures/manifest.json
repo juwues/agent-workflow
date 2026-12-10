@@ -1,5 +1,5 @@
 {
-  "contract": 1,
+  "contract": 2,
   "doc": "docs/contract.md",
   "fixtures": [
     {
@@ -63,5 +63,6 @@
       "writer": "the Look template of skills/aw-build/SKILL.md (kept by hand)"
     }
   ],
-  "answers": "answers.json"
+  "answers": "answers.json",
+  "registration": "registration.json"
 }

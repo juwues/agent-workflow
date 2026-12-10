@@ -9,7 +9,7 @@ No `Agent` tool in this session: say so and stop; the README's manual path (one 
 ## 1. Start
 
 1. `SKILL.md` section 0, steps 3 and 4 (profile, settings, sweep). Work from the main checkout. Pass on the `Session repo:` line of `preflight.sh` (a subagent's `isolation: "worktree"` is a worktree of the repo this session was started in, and nothing moves it: Claude Code docs, "Worktrees" and "Subagents"); the user starts a new session in the right checkout when it is the wrong repo. A line saying the repo has no profile: `/aw-setup` first.
-2. The run ledger dir, for every brief, the port reservations and your own `coordinator.md`: `bash ~/.claude/skills/aw-retro/ledger.sh dir sub-<YYYYMMDD-HHMM>`.
+2. The run ledger dir, for every brief, the port reservations and your own `coordinator.md`: `bash ~/.claude/skills/aw-retro/ledger.sh dir sub-<YYYYMMDD-HHMM>`. No `register.sh` here: a board client (Tandem) cannot message this session, so it sends no Push and its answers wait for your next sweep.
 3. Input and screening as the coordination rules say. The facts come from `<this skill's directory>/plan.sh <n>…`: one line per issue with its next step (`design`, `lead`, `review`, `fix`, `merge`, `sprint` for an open sprint PR, `screen` for an issue without a lane, `skip` with the reason) and, for work that exists, `pr=` and `branch=` (`fix` and `delta-review` also `round=`, the fix round the stage belongs to). The judgement stays yours: the lane of a `screen` issue, batches, dependencies, order. There are no waves here: a hand-off too big for one round runs in the screened order through the same slots.
 
 ## 2. Run a stage
