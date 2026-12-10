@@ -27,7 +27,7 @@ const you1 = ref()
 const you2 = ref()
 
 return <Frame name="overview" x={1200} w={1467} h={584} bg={kit.paper} mode={designMode("kit", "Light")}>
-  <Frame name="Title" x={40} y={32} flex="col" w={600} gap={8}>
+  <Frame name="Title" x={40} y={40} flex="col" w={600} gap={8}>
     <Frame name="Heading" flex="col">
       <Frame name="Word" flex="row" py={0} px={6}>
         <Text name="Title" color={kit.ink} size={28} font="Newsreader" italic lineHeight="120.00000476837158%" letterSpacing="-1.5%" fontFeatures={{ liga: true, calt: true }}>From requirement to merged PR</Text>
@@ -38,7 +38,7 @@ return <Frame name="overview" x={1200} w={1467} h={584} bg={kit.paper} mode={des
       <Text name="Caption" w="fill" color={kit["ink-soft"]} size={16} font="Newsreader" italic lineHeight="139.9999976158142%" fontFeatures={{ liga: true, calt: true }}>{"Shape rough ideas or build on concrete user stories and get them done by agents with you in the loop. "}</Text>
     </Frame>
   </Frame>
-  <Frame name="Profile" x={942} y={32} flex="col" w={140} gap={2} py={12} px={16} bg={kit.paper} stroke={kit.ink} strokeWidth={1.5} rounded={6}>
+  <Frame name="Profile" x={963} y={40} flex="col" w={140} gap={2} py={12} px={16} bg={kit.paper} stroke={kit.ink} strokeWidth={1.5} rounded={6}>
     <Text name="Label" w="fill" color={kit.ink} size={20} font="Newsreader" weight="medium" lineHeight="120.00000476837158%" fontFeatures={{ liga: true, calt: true }}>Preferences</Text>
     <Text name="Meta" w="fill" color={kit["ink-soft"]} size={15} font="Source Sans 3" weight={600} lineHeight="129.99999523162842%" fontFeatures={{ liga: true, calt: true }}>/aw-setup</Text>
   </Frame>
@@ -80,7 +80,7 @@ return <Frame name="overview" x={1200} w={1467} h={584} bg={kit.paper} mode={des
     <Text name="Label" w="fill" color={kit.ink} size={20} font="Newsreader" weight="medium" lineHeight="120.00000476837158%" fontFeatures={{ liga: true, calt: true }}>Review and merge</Text>
     <Text name="Meta" w="fill" color={kit["ink-soft"]} size={15} font="Source Sans 3" weight={600} lineHeight="129.99999523162842%" fontFeatures={{ liga: true, calt: true }}>/code-review</Text>
   </Frame>
-  <Frame name="You" x={694} y={502.2708435058594} flex="row" gap={8} items="center" pt={8} pr={16} pb={8} pl={12} bg={kit["mark-design"]} stroke={kit.ink} strokeWidth={1.5} rounded={999} ref={you1}>
+  <Frame name="You" x={694} y={504} flex="row" gap={8} items="center" pt={8} pr={16} pb={8} pl={12} bg={kit["mark-design"]} stroke={kit.ink} strokeWidth={1.5} rounded={999} ref={you1}>
     <Ellipse name="Dot" w={10} h={10} bg={kit["on-mark"]} />
     <Text name="Label" color={kit["on-mark"]} size={20} font="Newsreader" weight="medium" lineHeight="120.00000476837158%" fontFeatures={{ liga: true, calt: true }}>You</Text>
   </Frame>
@@ -91,17 +91,17 @@ return <Frame name="overview" x={1200} w={1467} h={584} bg={kit.paper} mode={des
   <Connector name="Bypass Issue to Build" from="Issue" to="Build" fromSide="bottom" toSide="bottom" stroke="#524C47" strokeWidth={1.5} dashPattern={[6, 4]}>Fast lane for small, clear issues</Connector>
   <Connector name="Profile to Group" from="Profile" to="Group coordinate" fromSide="bottom" toSide="top" stroke="#1D1713" strokeWidth={1.5}>read by every stage</Connector>
   <Connector name="You to Review" from={you1} to="Group coordinate" fromSide="top" toSide="bottom" line="curved" stroke="#1D1713" strokeWidth={1.5}>Decide</Connector>
-  <Frame name="You" x={303.5} y={503.0948791503906} flex="row" gap={8} items="center" pt={8} pr={16} pb={8} pl={12} bg={kit["mark-design"]} stroke={kit.ink} strokeWidth={1.5} rounded={999} ref={you2}>
+  <Frame name="You" x={303.5} y={504} flex="row" gap={8} items="center" pt={8} pr={16} pb={8} pl={12} bg={kit["mark-design"]} stroke={kit.ink} strokeWidth={1.5} rounded={999} ref={you2}>
     <Ellipse name="Dot" w={10} h={10} bg={kit["on-mark"]} />
     <Text name="Label" color={kit["on-mark"]} size={20} font="Newsreader" weight="medium" lineHeight="120.00000476837158%" fontFeatures={{ liga: true, calt: true }}>You</Text>
   </Frame>
   <Connector name="You to Review" from={you2} to="UI Design" line="straight" stroke="#1D1713" strokeWidth={1.5}>See variants in a live prototype and decide or iterate</Connector>
-  <Frame name="Decision request" x={805} y={425} flex="row" w={328} bg={kit["paper-deep"]}>
+  <Frame name="Decision request" x={805} y={428} flex="row" w={328} bg={kit["paper-deep"]}>
     <Frame name="Content" flex="col" w={327} py={8} px={12}>
       <Text name="Body" w="fill" color={kit.ink} size={15} font="Source Sans 3" lineHeight="145.00000476837158%" fontFeatures={{ liga: true, calt: true }}>High-confidence, easily reversible decisions get made by an agent. Others will be given to you.</Text>
     </Frame>
   </Frame>
-  <Frame name="Decision request" x={1125} y={35} flex="row" w={300} bg={kit["paper-deep"]}>
+  <Frame name="Decision request" x={1127} y={40} flex="row" w={300} bg={kit["paper-deep"]}>
     <Frame name="Content" flex="col" h="fill" w={300} grow={1} py={8} px={12}>
       <Text name="Body" w="fill" color={kit.ink} size={15} font="Source Sans 3" lineHeight="145.00000476837158%" fontFeatures={{ liga: true, calt: true }}>Project facts the stages need: commands, checks, design rules. /aw-setup drafts them from your repo.</Text>
     </Frame>
