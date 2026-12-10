@@ -6,7 +6,7 @@ For any developer who works with [Claude Code](https://claude.com/claude-code) a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
-  <img src="docs/diagrams/overview.png" width="960" alt="Process overview, from requirement to merged PR: an issue moves through Refine and clarify (/aw-inbox), UI Design Loops (/aw-ui-design), Tech Specification (/aw-specify) and Build production-grade (/aw-build, never merges), whose PR goes to Review and merge (/code-review). Small, clear issues take a fast lane straight to Build. Every stage reads the preferences /aw-setup writes, and /aw-coordinate runs many issues with workers. You see UI variants in a live prototype and decide or iterate; agents make high-confidence, easily reversible decisions and hand the others to you.">
+  <img src="docs/diagrams/overview.png" width="960" alt="Process overview, from requirement to merged PR: an issue moves through Refine and clarify (/aw-inbox), UI Design Loops (/aw-ui-design), Tech Specification (/aw-specify) and Build production-grade (/aw-build, never merges), whose PR goes to Review and merge (/code-review), then a Retrospective (/aw-retro) that improves the skills. Small, clear issues take a fast lane straight to Build. Every stage reads the preferences /aw-setup writes, and /aw-coordinate runs many issues with workers. You see UI variants in a live prototype and decide or iterate; agents make high-confidence, easily reversible decisions and hand the others to you.">
 </picture>
 
 ## Quickstart
