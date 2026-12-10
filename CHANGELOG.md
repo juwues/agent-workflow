@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Fixed
+
+- A killed coordinator's registration in `${WF_RUNS_DIR:-~/.claude/aw-runs}` is cleaned up: every `register.sh write` (each Run start or resume in an Orca chat) removes the registrations whose chat Orca no longer knows at all (not in `orca agent list`, and `orca agent show` answers `agent_unknown`) and that are older than 7 days, asking this machine's Orca (`--environment local`); `register.sh prune` does the same by hand. Orca keeps the record of a closed chat, and a chat asleep mid-turn looks like a closed one, so those files mostly stay until Orca forgets the chat (#216). Nothing is removed when Orca's chat list is missing, incomplete or lacks the calling chat, nor a file another chat rewrote meanwhile (#213).
+
 ### Changed
 
 - Board client contract v2: a Push from Tandem is now a chat message, `orca agent send <orca_session_id> "tandem push: <owner/repo>#<n> <feedback|start>"`, which reaches and wakes the coordinator; v1's `orchestration send --type status` was refused from the installed Tandem (no terminal) and never woke anyone. A coordinator in an Orca chat registers its chat for its Run in `${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json` (`skills/aw-coordinate/register.sh write` after `run-create`/`run-use`, `remove` when nothing of the Run waits on the user any more); the golden fixtures gain `registration.json`. A coordinator in a terminal or in subagent mode registers none and gets no Push (#211).

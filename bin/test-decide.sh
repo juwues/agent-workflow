@@ -439,9 +439,15 @@ cp "$T/logs/acme/widgets/7.md" "$G/coordination-log.md"; fixture coordination-lo
 # the registration a coordinator in an Orca chat writes (register.sh write), with the same fixed clock; not a comment, so
 # it is no `fixtures` entry: the manifest names it under `registration`
 echo 2026-01-05T09:31:00Z >"$T/clock/now"
+# its prune asks Orca for the chats: a stub listing this one chat (never the machine's real chats)
+cat >"$T/clock/orca" <<'EOF'
+#!/bin/sh
+echo '{"ok": true, "result": {"agents": [{"orcaSessionId": "3540ecf3-47c3-4876-b825-81bf5d6b3595"}]}}'
+EOF
+chmod +x "$T/clock/orca"
 WF_RUNS_DIR="$T/runs" WF_REPO=acme/widgets ORCA_STRUCTURED_SESSION=1 ORCA_AGENT_SESSION_ID=3540ecf3-47c3-4876-b825-81bf5d6b3595 \
   PATH="$T/clock:$PATH" bash "$ROOT/skills/aw-coordinate/register.sh" write run_0a1b2c3d4e5f >/dev/null
-cp "$T/runs/run_0a1b2c3d4e5f.json" "$G/registration.json"; rm -rf "$T/runs"
+cp "$T/runs/run_0a1b2c3d4e5f.json" "$G/registration.json"; rm -rf "$T/runs" "$T/clock/orca"
 # exemplars: the documented shapes an agent fills in
 awk '/^```markdown$/ {on = 1; next} on && /^```$/ {exit} on' "$ROOT/docs/decision-format.md" >"$G/round.md"; fixture round "the Overview example of docs/decision-format.md"
 eq "the round exemplar passes the overview check" "$(rc bash "$D" check "$G/round.md")" 0

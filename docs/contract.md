@@ -167,9 +167,13 @@ Agent-to-agent progress, outside the work tree, written by `decide.sh log` and d
   another chat overwrites it), and removes it when the Run ends (nothing of it waits on the user any more); a chat
   removes only a file it wrote itself. A chat is bound to one Run, so it holds one registration: its next Run, in any
   repo, replaces the older file. A client reads `WF_RUNS_DIR` from its environment only and never writes or deletes a
-  registration; it ignores a file that does not parse.
+  registration; it ignores a file that does not parse. A killed coordinator never removes its file: agent-workflow
+  prunes it at every `register.sh write` (any chat, any repo) once Orca no longer knows its chat (`orca agent list` does
+  not list it and `orca agent show` answers `agent_unknown`) and its `written` is more than 7 days old. Orca keeps the
+  record of a closed chat, and a chat asleep mid-turn shows no place like a closed one, so neither is pruned: most
+  killed coordinators' files stay until Orca forgets the chat (#216). Until the prune the client skips the file (below).
 - **Choosing the chat**: of the repo's registrations, the client skips each whose `orca_session_id` `orca agent list`
-  does not list (a killed coordinator's file stays behind) and sends to the newest `written` of the rest.
+  does not list (a killed coordinator's file stays up to the prune above) and sends to the newest `written` of the rest.
 - **No registration** for the repo (the coordinator runs in a terminal or in subagent mode, where `orca agent send` cannot
   reach it, or no coordinator runs): the client sends nothing and shows "not pushed: no coordinator chat registered for
   <owner/repo>"; the answer waits for the coordinator's next sweep (with no Run at all, the launch row applies).
