@@ -7,6 +7,8 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-10
+
 ### Fixed
 
 - `sweep.sh` names the reason when Orca keeps a worktree it was asked to remove (Orca 1.4.302+ exits 1 and prints the reason on stdout, which the sweep did not capture): the "kept" line now ends with Orca's last output line instead of an empty `orca worktree rm failed: `.
