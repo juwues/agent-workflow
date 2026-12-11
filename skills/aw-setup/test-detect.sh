@@ -38,6 +38,10 @@ printf '{"scripts": {"dev": 5}}\n' >"$M/package.json"
 (cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out"
 check "a dev script that is not a string: no dev_script key" '! grep -q "^dev_script:" "$T/out"'
 
+printf '{"scripts": "build"}\n' >"$M/package.json"
+(cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out" 2>"$T/err"
+check "scripts that is not an object: no traceback, no dev_script" '[ ! -s "$T/err" ] && ! grep -q "^dev_script:" "$T/out"'
+
 S="$T/sh"; mkdir -p "$S/.claude"; git -C "$S" init -q
 printf "echo hi\\n" >"$S/run.sh"; mkdir -p "$S/docs"; touch "$S/.claude/issue-workflow.md" "$S/docs/diagram.html"; git -C "$S" add -A
 rm -f "$T/calls"

@@ -42,6 +42,8 @@ try:
 except Exception:
     sys.exit(0)
 scripts = d.get("scripts") or {}
+if not isinstance(scripts, dict):
+    scripts = {}
 for name in ("verify", "test", "lint", "typecheck", "build", "dev", "e2e"):
     if name in scripts:
         print("script.%s: %s %s" % (name, sys.argv[2], name))

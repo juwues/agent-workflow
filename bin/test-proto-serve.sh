@@ -16,7 +16,7 @@ fail=0; n=0
 eq() { n=$((n + 1)); [ "$2" = "$3" ] || { fail=$((fail + 1)); echo "FAIL [$1] want '$3' got '$2'"; }; }
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 # $1 consecutive ports (the block at $2 is tried first, else random), all bindable and without a listener, printed as the first one. Taken from 20000-30000, below the
-# kernel's ephemeral range (macOS 49152+, Linux 32768+), where a parallel suite's `free_port` or an outgoing connection never
+# kernel's default ephemeral range (macOS 49152+, Linux 32768+; a host that widened it can still collide), where a parallel suite's `free_port` or an outgoing connection never
 # lands, so a test that asserts exact neighbours (`port` hands out X, X+1, X+2: it skips every listener) cannot meet a foreign one (#219).
 free_block() {
   local n=$1 first=${2:-} try base i
@@ -45,8 +45,10 @@ A=$(free_port); B=$(free_port); C=$(free_port); PORTS="$A $B $C"
 L=$(free_block 1); PORTS="$PORTS $L"
 (cd "$T/wt-b" && exec python3 "$DUMMY_SERVER" "$L" >/dev/null 2>&1) &
 disown $!; for _ in $(seq 1 50); do [ -n "$(up "$L")" ] && break; sleep 0.1; done
+eq "free_block: the stray listener is up" "$([ -n "$(up "$L")" ] && echo up || echo down)" up
 K=$(free_block 3 "$((L - 1))"); rc=$?
-eq "free_block: a block with a listener inside is skipped" "$rc:$([ "$L" -ge "$K" ] && [ "$L" -le "$((K + 2))" ] && echo overlaps || echo clear)" "0:clear"
+case $K in '' | *[!0-9]*) K=0 ;; esac
+eq "free_block: a block with a listener inside is skipped" "$rc:$([ "$K" -gt 0 ] && { [ "$L" -lt "$K" ] || [ "$L" -gt "$((K + 2))" ]; } && echo clear || echo overlaps)" "0:clear"
 kill "$(up "$L")" 2>/dev/null
 
 # #184: a test run (WF_TEST_RUN) without its own WF_PROTO_DIR never falls back to the real registry, whatever the command
