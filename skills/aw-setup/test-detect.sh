@@ -42,6 +42,10 @@ printf '{"scripts": "build"}\n' >"$M/package.json"
 (cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out" 2>"$T/err"
 check "scripts that is not an object: no traceback, no dev_script" '[ ! -s "$T/err" ] && ! grep -q "^dev_script:" "$T/out"'
 
+printf '[]\n' >"$M/package.json"
+(cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out" 2>"$T/err"
+check "package.json that is not an object: no traceback" '[ ! -s "$T/err" ]'
+
 S="$T/sh"; mkdir -p "$S/.claude"; git -C "$S" init -q
 printf "echo hi\\n" >"$S/run.sh"; mkdir -p "$S/docs"; touch "$S/.claude/issue-workflow.md" "$S/docs/diagram.html"; git -C "$S" add -A
 rm -f "$T/calls"

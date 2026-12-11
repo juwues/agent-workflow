@@ -41,6 +41,8 @@ try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception:
     sys.exit(0)
+if not isinstance(d, dict):
+    sys.exit(0)
 scripts = d.get("scripts") or {}
 if not isinstance(scripts, dict):
     scripts = {}
