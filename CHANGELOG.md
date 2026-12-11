@@ -7,6 +7,8 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-11
+
 ### Changed
 
 - `/aw-setup` drafts `WF_PROTO_CMD` (how a prototype preview starts) instead of leaving the default `npm run dev` to the first preview: `detect.sh` prints the raw dev script as `dev_script`, and the skill leaves the line unset when it fits (one server reading `PORT`) and drafts a `{port}` command, marked `(guess)`, when the server takes its port as a flag, starts several servers, hard-codes its port, lives in a sub-folder or needs an env var for demo data. `/aw-setup update` proposes the line for an existing config that lacks it (#215).
