@@ -7,6 +7,14 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Changed
+
+- `/aw-setup` drafts `WF_PROTO_CMD` (how a prototype preview starts) instead of leaving the default `npm run dev` to the first preview: `detect.sh` prints the raw dev script as `dev_script`, and the skill leaves the line unset when it fits (one server taking `PORT` or `--port`) and drafts a `{port}` command, marked `(guess)`, when it starts several servers, hard-codes its port, lives in a sub-folder or needs an env var for demo data. `/aw-setup update` proposes the line for an existing config that lacks it (#215).
+
+### Fixed
+
+- `bin/test-proto-serve.sh` no longer fails now and then on `port: another issue gets the next one` (`want '54333' got '54334'`): the `port` tests took `X`, `X+1`, `X+2` from one kernel-assigned port, so a listener of a parallel suite on `X+1` made `proto-serve.sh port` skip it, as designed. They now take a block of three free ports below the ephemeral range (#219).
+
 ## [2.8.0] - 2026-12-10
 
 ### Fixed

@@ -26,6 +26,18 @@ for want in "repo: acme/web" "pm: npm" "lockfile: package-lock.json" "script.ver
   check "web: $want" 'has "$want"'
 done
 
+check "web: dev_script is the raw dev script" 'has "dev_script: vite"'
+M="$T/multi"; mkdir -p "$M"; git -C "$M" init -q
+printf '{"scripts": {"dev":  "concurrently \\"npm:api\\"\\n  \\"vite --port 5173\\"", "test": "x"}}\n' >"$M/package.json"
+(cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out"
+check "multi: dev_script on one line, quotes kept" 'has "dev_script: concurrently \"npm:api\" \"vite --port 5173\""'
+printf '{"scripts": {"test": "x"}}\n' >"$M/package.json"
+(cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out"
+check "no dev script: no dev_script key" '! grep -q "^dev_script:" "$T/out"'
+printf '{"scripts": {"dev": 5}}\n' >"$M/package.json"
+(cd "$M" && bash "$DIR/detect.sh" --no-gh) >"$T/out"
+check "a dev script that is not a string: no dev_script key" '! grep -q "^dev_script:" "$T/out"'
+
 S="$T/sh"; mkdir -p "$S/.claude"; git -C "$S" init -q
 printf "echo hi\\n" >"$S/run.sh"; mkdir -p "$S/docs"; touch "$S/.claude/issue-workflow.md" "$S/docs/diagram.html"; git -C "$S" add -A
 rm -f "$T/calls"
