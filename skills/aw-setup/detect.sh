@@ -3,7 +3,7 @@
 #
 #   detect.sh [--no-gh]    --no-gh skips the GitHub lookups (check names, required checks, labels)
 #
-# Keys: repo, default_branch, profile, config, pm, lockfile, script.<name>, e2e, ci.workflow, ci.check,
+# Keys: repo, default_branch, profile, config, pm, lockfile, script.<name>, dev_script (the raw `dev` script of package.json, one line: /aw-setup judges from it whether the default WF_PROTO_CMD fits), e2e, ci.workflow, ci.check,
 # required_check, doc, rules, ui, ui.reason, orca, issue_statuses (yes|no|unknown: GitHub issue statuses in the repo), changelog (keep-a-changelog: a CHANGELOG.md with `## [Unreleased]`), label, gh. A key may repeat (one line per value). Exit 0 always.
 set -uo pipefail
 DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -41,10 +41,16 @@ try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception:
     sys.exit(0)
+if not isinstance(d, dict):
+    sys.exit(0)
 scripts = d.get("scripts") or {}
+if not isinstance(scripts, dict):
+    scripts = {}
 for name in ("verify", "test", "lint", "typecheck", "build", "dev", "e2e"):
     if name in scripts:
         print("script.%s: %s %s" % (name, sys.argv[2], name))
+if isinstance(scripts.get("dev"), str):
+    print("dev_script: %s" % " ".join(scripts["dev"].split()))
 PY
 fi
 if [ -f Makefile ]; then

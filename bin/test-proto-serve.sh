@@ -15,11 +15,41 @@ REG=$WF_PROTO_DIR/servers.tsv
 fail=0; n=0
 eq() { n=$((n + 1)); [ "$2" = "$3" ] || { fail=$((fail + 1)); echo "FAIL [$1] want '$3' got '$2'"; }; }
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# $1 consecutive ports (the block at $2 is tried first, else random), all bindable and without a listener, printed as the first one. Taken from 20000-30000, below the
+# kernel's default ephemeral range (macOS 49152+, Linux 32768+; a host that widened it can still collide), where a parallel suite's `free_port` or an outgoing connection never
+# lands, so a test that asserts exact neighbours (`port` hands out X, X+1, X+2: it skips every listener) cannot meet a foreign one (#219).
+free_block() {
+  local n=$1 first=${2:-} try base i
+  for try in $(seq 1 50); do
+    base=$first; first=
+    [ -n "$base" ] || base=$(python3 -c "import random, sys; print(random.randint(20000, 30000 - int(sys.argv[1])))" "$n")
+    python3 -c '
+import socket, sys
+socks = []
+for p in range(int(sys.argv[1]), int(sys.argv[1]) + int(sys.argv[2])):
+    s = socket.socket(); socks.append(s)
+    s.bind(("127.0.0.1", p))
+' "$base" "$n" 2>/dev/null || continue
+    for ((i = 0; i < n; i++)); do [ -z "$(up $((base + i)))" ] || continue 2; done
+    echo "$base"; return 0
+  done
+  echo "free_block: no free block of $n ports" >&2; return 1
+}
 up() { lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -1; }
 count() { local c; c=$(grep -c . "$REG" 2>/dev/null); echo "${c:-0}"; }
 cleanup() { for p in ${PORTS:-}; do pids=$(lsof -nP -tiTCP:"$p" -sTCP:LISTEN 2>/dev/null); [ -z "$pids" ] || kill $pids 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
 A=$(free_port); B=$(free_port); C=$(free_port); PORTS="$A $B $C"
+
+# #219: the helper under the `port` tests skips a block that holds a listener (deterministic: the busy port is the 2nd of the first candidate)
+L=$(free_block 1); PORTS="$PORTS $L"
+(cd "$T/wt-b" && exec python3 "$DUMMY_SERVER" "$L" >/dev/null 2>&1) &
+disown $!; for _ in $(seq 1 50); do [ -n "$(up "$L")" ] && break; sleep 0.1; done
+eq "free_block: the stray listener is up" "$([ -n "$(up "$L")" ] && echo up || echo down)" up
+K=$(free_block 3 "$((L - 1))"); rc=$?
+case $K in '' | *[!0-9]*) K=0 ;; esac
+eq "free_block: a block with a listener inside is skipped" "$rc:$([ "$K" -gt 0 ] && { [ "$L" -lt "$K" ] || [ "$L" -gt "$((K + 2))" ]; } && echo clear || echo overlaps)" "0:clear"
+kill "$(up "$L")" 2>/dev/null
 
 # #184: a test run (WF_TEST_RUN) without its own WF_PROTO_DIR never falls back to the real registry, whatever the command
 mkdir -p "$T/home"
@@ -167,7 +197,7 @@ eq "config command: the project's command ran (cwd is its subfolder)" "$(lsof -a
 bash "$P" stop 1006 >/dev/null 2>&1; eq "config command: stopped" "$(count)$(up "$D")" 0
 
 # port: reserves a preview port per issue (stable, distinct, skipped when taken), start fills it in, prune frees stale ones
-X=$(free_port); export WF_PROTO_PORTS="$X-$((X + 2))"
+X=$(free_block 3) || exit 1; PORTS="$PORTS $X $((X + 1)) $((X + 2))"; export WF_PROTO_PORTS="$X-$((X + 2))"
 eq "port: first free port of the range" "$(bash "$P" port 901)" "$X"
 eq "port: the same issue gets the same port" "$(bash "$P" port 901)" "$X"
 eq "port: another issue gets the next one" "$(bash "$P" port 902)" "$((X + 1))"
