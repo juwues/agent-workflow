@@ -30,7 +30,7 @@ die() { echo "spec.sh: $*" >&2; exit 64; }
 stage=${1:-}; n=${2:-}
 [ -n "$stage" ] && [ -n "$n" ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 shift 2
-tier="Standard - default"; model=""; branch=""; pr=""; wt=""; ledger=""; extra=""; want_port=1; interactive=0; batch=""; runner=orca; helper=0; given_port=""; repo_arg=""
+tier="Standard - default"; model=""; branch=""; pr=""; wt=""; ledger=""; extra=(); want_port=1; interactive=0; batch=""; runner=orca; helper=0; given_port=""; repo_arg=""
 while [ $# -gt 0 ]; do
   case "$1" in --no-port|--interactive|--helper) ;; --*) case "${2-}" in ""|--*) die "$1 needs a value, got '${2-}' (an empty unquoted variable is dropped by zsh)" ;; esac ;; esac
   case "$1" in
@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
     --pr) pr=${2:?}; shift 2 ;;
     --wt) wt=${2:?}; shift 2 ;;
     --ledger) ledger=${2:?}; shift 2 ;;
-    --extra) [ -r "$2" ] || die "--extra file not readable: $2 (a spec without its notes would go out silently)"; extra="$extra $2"; shift 2 ;;
+    --extra) [ -r "$2" ] || die "--extra file not readable: $2 (a spec without its notes would go out silently)"; extra+=("$2"); shift 2 ;;
     --batch) batch=${2:?}; shift 2 ;;
     --runner) runner=${2:?}; shift 2 ;;
     --no-port) want_port=0; shift ;;
@@ -209,6 +209,7 @@ if [ -n "$batch" ]; then
   who=lead; [ "$stage" = lead ] || who="$stage worker"
   echo "BATCH: this $who owns #$n and also $b, one branch, one PR with a \`Closes\` line for each. Run every step above for each issue in turn (Specify if needed, Build); done only when the PR closes all of them. Skipping one is a failed task."
 fi
-[ -n "$extra" ] && { echo "Notes:"; for x in $extra; do cat "$x"; echo; done; }
+# an array: a path with a space (Orca chat-scratch lives under "Application Support") must stay one file
+[ ${#extra[@]} -gt 0 ] && { echo "Notes:"; for x in "${extra[@]}"; do cat "$x"; echo; done; }
 [ -n "$port" ] && echo "PORT=$port"
 exit 0
