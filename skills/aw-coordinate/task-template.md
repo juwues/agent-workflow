@@ -81,7 +81,7 @@ Change, in order (skip a step whose result already exists: the issue is `ready` 
    lows: <n> (<one line>)
    ```
    A finding you could not fix in 2 rounds stays `-> open` (the coordinator holds the merge and reports it).
-   Before step 5, on the pushed PR body: `gh pr view <pr> --json body -q .body > <file>; {{BINDIR}}/merge-pr.sh review-check <file> --route <lead|reviewer>` must exit 0 (a summary in the report without the section is a refused prep and a fallback reviewer).
+   Before step 5, on the pushed PR body: `gh pr view <pr> --json body -q .body > <file>; {{BINDIR}}/merge-pr.sh review-check <file> --route $({{BINDIR}}/merge-pr.sh route <pr> | cut -d: -f1)` must exit 0 (read the route again here, not from step 3: later commits can push the diff past the line limit; a summary in the report without the section is a refused prep and a fallback reviewer).
 5. {{LEAD_DONE}}
 <!-- /part -->
 <!-- part:subagents -->
