@@ -7,7 +7,7 @@
 <!-- phrases:orca -->
 START=
 PARK=worker_done --outcome succeeded, body starting `PARKED #{{N}} D<k>`, worktree left as is
-TURN=Never end your turn while a `run_in_background` job of your own (E2E, server) is still running: wait for it with Monitor, else the coordinator sees "stopped without reporting". A Stop hook blocks ending your turn once without `worker_done` (after an `ask` or escalation you may end). An `ask` to the coordinator runs with the Bash tool's `run_in_background`, `--timeout-ms 1800000` at most; unanswered after one timeout: decide and `record` it.
+TURN=Never end your turn while a `run_in_background` job of your own (E2E, server) is still running: wait for it with Monitor, else the coordinator sees "stopped without reporting". A Stop hook blocks ending your turn once without `worker_done` (after an `ask` or escalation you may end). An `ask` to the coordinator runs with the Bash tool's `run_in_background`, `--timeout-ms 1800000` at most; unanswered after one timeout: decide and `record` it. Orca's preamble line "waiting on CI or a review, send worker_done now" means GitHub CI or a person's review: a helper you started is neither, so end your turn after starting it and let its `worker_done` wake you.
 REBASE=A rebase after the first push needs a force-push: `ask` the coordinator, workers cannot.
 FINDINGS=Pass longer findings or context as a file path (--report-path), not pasted into messages.
 BRANCH_STEP=first `git branch -m {{BRANCH}}` before any commit or push

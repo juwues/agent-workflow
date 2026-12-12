@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Fixed
+
+- Orca 1.4.305+ tells every worker to send `worker_done` at once when its work waits on CI or a review: the lead and wave-coordinator briefs now say that a helper or worker they started is not such a wait, so a lead no longer reports `READY` before its reviewer helper has reported. `/aw-orca-review`'s cleanup note no longer claims Orca never deletes Claude transcripts (its transcript toggle and, since 1.4.307, the low-disk cleanup dialog can). `ORCA_TESTED` moves to the reviewed version.
+
 ## [2.9.0] - 2026-12-11
 
 ### Changed

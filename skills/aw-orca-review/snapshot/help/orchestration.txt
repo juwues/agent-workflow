@@ -29,8 +29,6 @@ Commands:
   dispatch-show      Show dispatch context for a task
   brief              Print the full dispatch brief (preamble and task) for a Dispatch
   ask                Ask the coordinator a question; Orca wakes you with the answer
-  coordinator-start  Retired: load the current orchestration skill
-  coordinator-stop   Retired: load the current orchestration skill
   gate-create        Create a decision gate blocking a task
   gate-resolve       Resolve a pending decision gate
   gate-list          List decision gates
