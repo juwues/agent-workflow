@@ -44,7 +44,7 @@ eq "refuse: unverified: with empty reason" "$(chk "$T/unv1.md" | cut -c1-38)" "r
 body none "none: the spec only adds a new script and states no old behaviour"
 eq "pass: none with a reason" "$(chk "$T/none.md")" "ok: no claims (the spec only adds a new script and states no old behaviour)"
 body none0 "none: short"
-eq "refuse: none without a real reason" "$(chk "$T/none0.md")" "refused: none: needs a reason of 10+ characters"
+eq "refuse: none without a real reason" "$(chk "$T/none0.md")" "refused: none: needs a real reason of 10+ characters (not a placeholder)"
 body nonerows "none: nothing claimed here at all
 $HEAD
 $ROW"
@@ -119,6 +119,26 @@ spec tags [C1] and [C6].
 EOT
 eq "the issue's own table shape (escaped pipe in a probe) passes" "$(chk "$T/self.md")" "ok: 2 claims, 0 unverified"
 
+# review findings: HTML output is not a placeholder, a placeholder is no reason, tilde fences, CRLF, usage text
+body html "$HEAD
+| C1 | button has a pressed state | rg -n aria-pressed src | <button aria-pressed=\"false\"> |" "[C1]"
+eq "pass: unbackticked HTML as observed output" "$(chk "$T/html.md")" "ok: 1 claims, 0 unverified"
+body unvph "$HEAD
+| C1 | a | b | unverified: <reason> |"
+eq "refuse: unverified with the template reason" "$(chk "$T/unvph.md" | cut -c1-38)" "refused: C1: unverified needs a reason"
+body unvtbd "$HEAD
+| C1 | a | b | unverified: TBD |"
+eq "refuse: unverified: TBD" "$(chk "$T/unvtbd.md" | cut -c1-38)" "refused: C1: unverified needs a reason"
+body noneph "none: <reason, 10+ characters>"
+eq "refuse: none with the template reason" "$(chk "$T/noneph.md")" "refused: none: needs a real reason of 10+ characters (not a placeholder)"
+body tilde "none: the spec states no old behaviour at all" '~~~
+[C4] in a tilde fence
+## Claims
+~~~'
+eq "pass: tag in a tilde fence ignored" "$(chk "$T/tilde.md" | head -c2)" "ok"
+sed 's/$/\r/' "$T/ok.md" >"$T/crlf.md"
+eq "pass: CRLF body" "$(chk "$T/crlf.md")" "ok: 1 claims, 0 unverified"
+eq "usage text ends at the last header line" "$(bash "$DIR/spec-ready.sh" 2>&1 | tail -1 | cut -c1-12)" "Exit: 0 pass"
 # the template's own example row, copied unedited, is refused (a placeholder row cannot slip through)
 { printf '## Claims\n'; sed -n '/^| ID/,/^| C1/p' "$DIR/../skills/aw-specify/spec-template.md"; } >"$T/tpl.md"
 eq "the unedited template row is refused (3 cells)" "$(chk "$T/tpl.md" | wc -l | tr -d ' ')" 3

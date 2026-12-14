@@ -17,17 +17,17 @@
 # It cannot tell whether a sentence IS a behaviour claim: the tag is the author's contract (skills/aw-specify 6.2).
 # Exit: 0 passed (and edited), 1 refused or gh failed, 2 usage or unreadable body. Bash 3.2.
 set -uo pipefail
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() { # check <file>: summary on stdout, refusals on stderr; 0 passed, 1 refused, 2 unreadable
   local f=$1 out rc
   [ -f "$f" ] && [ -r "$f" ] && [ -s "$f" ] || { echo "spec-ready.sh: body file missing, unreadable or empty: $f" >&2; return 2; }
   out=$(awk '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
-    function bad(s,  t) { t = tolower(trim(s)); return t == "" || t ~ /^<.*>$/ || t == "tbd" || t == "todo" }
+    function bad(s,  t) { t = tolower(trim(s)); return t == "" || t ~ /^<[^<>"'"'"'=]*>$/ || t == "tbd" || t == "todo" } # a bare <token> is a template placeholder; <a href="x"> is output
     function ref(msg) { print "refused: " msg; nref++ }
     BEGIN { sec = ""; fence = 0 }
-    /^[ \t]*```/ { fence = !fence; next }
+    /^[ \t]*(```|~~~)/ { fence = !fence; next }
     fence { next }
     /^## / {
       h = trim(substr($0, 4)); sec = (h == "Claims") ? "claims" : (h == "Original notes") ? "notes" : "other"
@@ -56,7 +56,7 @@ check() { # check <file>: summary on stdout, refusals on stderr; 0 passed, 1 ref
       if (bad(c[4])) ref(id ": observed cell is blank or a placeholder (the real output, or unverified: <reason>)")
       else if (tolower(c[4]) ~ /^unverified/) {
         r = c[4]; sub(/^[Uu][Nn][Vv][Ee][Rr][Ii][Ff][Ii][Ee][Dd]:?/, "", r)
-        if (c[4] !~ /^[Uu][Nn][Vv][Ee][Rr][Ii][Ff][Ii][Ee][Dd]:/ || trim(r) == "") ref(id ": unverified needs a reason (unverified: <why it cannot be probed>)")
+        if (c[4] !~ /^[Uu][Nn][Vv][Ee][Rr][Ii][Ff][Ii][Ee][Dd]:/ || bad(r)) ref(id ": unverified needs a reason (unverified: <why it cannot be probed>)")
         else unv++
       }
       next
@@ -68,7 +68,7 @@ check() { # check <file>: summary on stdout, refusals on stderr; 0 passed, 1 ref
     END {
       if (!have) ref("no ## Claims section (a table ID | Claim | Probe | Observed, or one line none: <reason>)")
       else if (none && rows) ref("## Claims has both a none: line and rows")
-      else if (none && length(reason) < 10) ref("none: needs a reason of 10+ characters")
+      else if (none && (length(reason) < 10 || bad(reason))) ref("none: needs a real reason of 10+ characters (not a placeholder)")
       else if (!none && !rows && !nref) ref("## Claims is empty")
       for (t in tag) if (!(t in seen)) ref("tag [" t "] has no row in ## Claims")
       if (!nref) print none ? "ok: no claims (" reason ")" : "ok: " rows " claims, " unv + 0 " unverified"
