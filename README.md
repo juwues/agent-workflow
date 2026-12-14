@@ -73,9 +73,9 @@ Two sourced bash files, read in this order (later wins): built-in defaults, the 
 
 | Setting | Default | Coord. | What it does |
 |---|---|---|---|
-| `WF_MODEL_DEFAULT` | `sonnet` | | normal workers, Design's tech check, the retro agent |
+| `WF_MODEL_DEFAULT` | `sonnet` | | normal workers, Design's tech check, the session retro |
 | `WF_MODEL_FAST` | `haiku` | | mechanical subagents (`rg` audits, copy sweeps) |
-| `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, the root-cause subagent of a stuck lead |
+| `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, the root-cause subagent of a stuck lead, the deep retro |
 | `WF_MODEL_HEAVY` | `opus` | Coord. | workers for a new feature, a bigger UI change, complex technical work |
 | `WF_MAX_WORKERS` | `3` | Coord. | concurrent workers of one hand-off |
 | `WF_PORTS` | `3101-3105` | Coord. | one dev-server and E2E port per worker |

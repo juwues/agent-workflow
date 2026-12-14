@@ -7,6 +7,12 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Changed
+
+- `/aw-retro` judges the whole instruction set, not the single fix. A session retro no longer writes a prose rule for a cause seen once (it corrects wrong instructions and adds mechanisms, and watches the rest). A new *deep retro* runs every 7 days or 10 retros on the strong model tier (`WF_MODEL_STRONG`): `ledger.sh due` prints `deep retro due` next to its usual line (`ledger.sh close` records each retro, `deep-start` claims a deep retro for 24 hours so parallel sessions do not start a second one, `deep-done` restarts the cadence). It reads the whole watch list, decides every cause family seen 5+ times (a mechanism, an `inbox` issue, or `accepted`), deletes old single-sighting rules nobody hit, runs the convergence pass over on-demand files too, and prunes the log into `retro-archive.md`.
+- New `skills/aw-retro/retro-check.sh`: `delta <base-ref>` reports the net bytes a retro adds to the instruction files against the merge base (renames followed, `docs/` and READMEs skipped) and fails when a file over its cap grows (CLAUDE.md and the profile 20 KB, SKILL.md 12 KB, other files 8 KB); `caps` lists the files over cap; `residue` flags incident history left in rules ("25 min lost", "(8 min, #469)", run ids).
+- The running log holds the watch list only; context-size rows go to `retro-size.md` beside it, measured in bytes.
+
 ### Fixed
 
 - Orca 1.4.305+ tells every worker to send `worker_done` at once when its work waits on CI or a review: the lead and wave-coordinator briefs now say that a helper or worker they started is not such a wait, so a lead no longer reports `READY` before its reviewer helper has reported. `/aw-orca-review`'s cleanup note no longer claims Orca never deletes Claude transcripts (its transcript toggle and, since 1.4.307, the low-disk cleanup dialog can). `ORCA_TESTED` moves to the reviewed version.

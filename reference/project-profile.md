@@ -155,6 +155,6 @@
 ## Retro
 
 - running log: <committed path, e.g. .claude/retro-log.md>
-- context files: <instruction files a run loads, measured each retro: global and project CLAUDE.md, this profile, the skills>
+- context files: <instruction files a run loads: global and project CLAUDE.md, the profile, its partials, rules, skills>
 - metric sources: <hook or CI logs with check tier, duration and result>
 - edits land: <where and how project-fact edits are committed>

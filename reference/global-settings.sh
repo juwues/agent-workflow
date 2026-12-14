@@ -8,8 +8,8 @@
 
 # --- Models: a Claude Code alias (sonnet, opus, haiku, ...). default, strong and fast are also passed to the Agent
 # tool's `model:` for subagents, which takes an alias only; heavy is used for workers alone and may be a full model ID. ---
-# WF_MODEL_DEFAULT=sonnet     # normal lead, design and fix workers; Design's tech check; the retro agent
-# WF_MODEL_STRONG=opus        # coordinators, reviewer and delta-review workers, the one root-cause subagent of a stuck lead
+# WF_MODEL_DEFAULT=sonnet     # normal lead, design and fix workers; Design's tech check; the session retro
+# WF_MODEL_STRONG=opus        # coordinators, reviewer and delta-review workers, the one root-cause subagent of a stuck lead, the deep retro
 # WF_MODEL_FAST=haiku         # mechanical subagents: rg audits, copy sweeps, PR-body checks
 # WF_MODEL_HEAVY=opus         # lead and design workers for a new feature, a bigger UI change or complex technical work
 

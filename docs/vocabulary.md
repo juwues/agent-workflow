@@ -42,7 +42,7 @@ setup; what a board client may rely on is the [board client contract](contract.m
 | Spec | The issue body after Specify: the issue standard's layers plus approach, technical ACs, implementation notes, verification. The only input Build needs. |
 | Profile | The project's tracked file with the facts these skills leave open (`.claude/issue-workflow.md`), written by `/aw-setup`. |
 | Ledger | One line per friction, written the moment it happens (`aw-retro/ledger.sh`, global CLAUDE.md); outside the work tree, archived by the retro (`ledger.sh close`). |
-| Retro | `/aw-retro` at the end of a run or session: ledgers → causes → the cheapest fix, plus a convergence pass when the instructions grow. |
+| Retro | `/aw-retro` at the end of a run or session: ledgers → causes → the cheapest fix, no prose rule for a cause seen once. The deep retro (every 7 days or 10 retros) reads the whole watch list, decides recurring causes and runs the convergence pass. |
 | One-way / two-way decision | One-way: costly to undo or the user's call by definition (Design round, held merge, the profile's "Decisions" list); only these reach the user. Two-way: everything else; the agent decides, records it and continues. |
 | Coordination log | Per-issue Markdown file for agent-to-agent progress (stage starts, milestones, PR link, fix rounds, resume text): `decide.sh log`, at `~/.claude/issue-logs/<owner>/<repo>/<n>.md`, outside the work tree; deleted by `merge-pr.sh after`. The issue thread keeps only what the user reads. Path and line format: [docs/contract.md](contract.md#coordination-log). |
 | Look comment | Build's marked comment (`<!-- decision-note look -->`) on a `ux-impact` issue: preview URL seeded to show the change, `Path:` for production, final screenshots, what to check. |
@@ -55,7 +55,7 @@ setup; what a board client may rely on is the [board client contract](contract.m
 | Push | [Tandem](https://github.com/juwues/tandem) telling the coordinator that Feedback arrived or a Card should start: the chat message `tandem push: <owner/repo>#<n> <feedback\|start>` (`orca agent send`) to the chat the coordinator registered for its Run in that repo (`register.sh`, [contract](contract.md) "Push and launch"; a coordinator in a terminal or in subagent mode registers none and gets no Push); with no Run it launches `/aw-coordinate #<n>`. The coordinator handles it in its message read (coordinate section 6). |
 | Digest | The coordinator's one bundled ping of all open decision requests: when the run goes idle, or when the oldest unannounced one passes `WF_DIGEST_CAP`. |
 | Sprint | Opt-in (`WF_SPRINT`, or "als Sprint" in a run): user-testable issues built fast into an integration branch, tried together in a test build, answered per issue (passt, change, drop), then brought to full verification by one hardening run per sprint. A tracker issue (label `sprint`) holds its state. [reference/sprint.md](../reference/sprint.md). |
-| Running log | The project's committed watch list of recurring causes and the context-size history (path in the profile's "Retro"). Never loaded into a session. |
+| Running log | The project's committed watch list of recurring causes (path in the profile's "Retro"); `retro-size.md` (context-size history) and `retro-archive.md` (pruned rows) sit beside it. Never loaded into a session. |
 
 ## Issue standard and triage rule
 
