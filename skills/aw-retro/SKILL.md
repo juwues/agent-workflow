@@ -10,7 +10,7 @@ Turn what agents logged *while* working (`ledger.sh`, global CLAUDE.md) into few
 
 **Two kinds.** A *session retro* (after a run or session) processes its ledgers: it logs causes, corrects wrong instructions and adds mechanisms, but writes no prose rule for a cause seen once. A *deep retro* (every 7 days or 10 retros, `ledger.sh` tracks it) reads the whole watch list, decides the recurring causes and runs the convergence pass: the big picture is judged there.
 
-**Due, and in a fresh context.** The session owner runs `bash <this skill's dir>/ledger.sh due [run ledger dir]`. Exit 1 (under 5 minutes of friction, nothing `escaped` or `wrong-instruction`, no deep retro due): no retro, say so in one line; the ledgers stay. Exit 0: the owner does not run the steps below in its own long context but starts one `Agent`. When `due` printed `deep retro due`, `model:` = `bash ~/.claude/agent-workflow/bin/settings.sh get WF_MODEL_HEAVY` and the prompt `/aw-retro deep <ledger dir or file>`; otherwise `WF_MODEL_DEFAULT` and `/aw-retro <ledger dir or file>`; plus the run's `measures` line and anything the ledgers do not hold. Relay its report. Run it inline only when no `Agent` tool exists or the user asks for the retro directly.
+**Due, and in a fresh context.** The session owner runs `bash <this skill's dir>/ledger.sh due [run ledger dir]`. Exit 1 (under 5 minutes of friction, nothing `escaped` or `wrong-instruction`, no deep retro due): no retro, say so in one line; the ledgers stay. Exit 0 (a `retro due` or a `deep retro due` line): the owner does not run the steps below in its own long context but starts one `Agent`. When `due` printed `deep retro due`, first `ledger.sh deep-start` (claims it, so a parallel session does not start a second one for 24 hours), then `model:` = `bash ~/.claude/agent-workflow/bin/settings.sh get WF_MODEL_STRONG` and the prompt `/aw-retro deep <ledger dir or file>`; otherwise `WF_MODEL_DEFAULT` and `/aw-retro <ledger dir or file>`; plus the run's `measures` line and anything the ledgers do not hold. Relay its report. Run it inline only when no `Agent` tool exists or the user asks for the retro directly.
 
 ## 1. Collect
 
@@ -36,12 +36,12 @@ Update each matching watch-list row (seen count, last run) or add one; find rows
 
 - **Effect check**: a `fixed` row whose cause shows up again means the fix did not work; mark it `recurred` and pick a mechanism, never a second sentence of the same rule.
 - **No history in rules**: a rule states the instruction and, when not obvious, its reason in a few words. Issue numbers, run ids and minutes lost stay in the watch row and the commit (`retro-check.sh residue <files>` flags cost notes).
-- **Size**: before the commit, `bash <this skill's dir>/retro-check.sh delta origin/<default>` per repo; its net bytes go into the report. A file over its cap may not grow (exit 1): remove at least as much in that file, or leave the fix in the row for the deep retro.
+- **Size**: before the commit, `bash <this skill's dir>/retro-check.sh delta origin/<default>` per repo; its net bytes go into the report. A file over its cap may not grow (exit 1; `delta` compares against the merge base and skips `docs/` and READMEs): remove at least as much in that file, or leave the fix in the row for the deep retro.
 - An always-loaded `CLAUDE.md` over the global "Budget", or a `rule-overload` entry: run step 4.4 on that file now.
 
 ## 4. Deep retro
 
-Steps 1 to 3 on the ledgers handed over (if any), then:
+Only when the prompt says `deep` (a session retro skips to step 5). Steps 1 to 3 on the ledgers handed over (if any), then:
 
 1. **Read the whole watch list**, the one place it is read whole (pruning keeps it short). Cluster rows into families by root cause across runs (different ids, same mechanism of failure); a family's seen counts add up.
 2. **Recurring causes first.** Rank families by seen count and total minutes. Every family seen 5+ times, and the top 5, gets a decision now: a mechanism that removes the failure class (one more sentence is no decision), an `inbox` issue when that mechanism is too big for a retro, or `accepted: <why the current handling is enough>`. Nothing stays `watching` past a deep retro at 5+ sightings.
@@ -54,7 +54,7 @@ Steps 1 to 3 on the ledgers handed over (if any), then:
    - keep anything a `win` entry vouches for.
 5. **Prune the log**: rows `fixed`, `accepted` or `dropped` whose last sighting is 30+ days old, and `watching` rows not seen in the last 5 retros, move to `retro-archive.md` beside the running log (grep only, never read whole). `recurred` rows stay.
 6. **Trials**: a profile line that starts with `trial` names its end condition and what is recorded. When it has ended, put the comparison in the report and delete the line.
-7. After step 6 of this skill: `ledger.sh deep-done`. The report names each family decided, the files over cap before and after, and the net bytes (a deep retro should come out negative).
+7. `ledger.sh deep-done` before step 6's `due` check. The report names each family decided, the files over cap before and after, and the net bytes (a deep retro should come out negative).
 
 ## 5. Measure
 
@@ -67,7 +67,7 @@ Measure the files in the profile's "Context files" (`wc -c`) and what a session 
 - Routing: a lesson that names a framework, a tool's flags, a file layout or a project issue is a project fact, however general it feels. It goes to the project's path-scoped `.claude/rules/` (`paths:`) when it is about files, else to the profile. The skill keeps only the generic sentence (the agent-workflow suite's `test-generic.sh` fails on a leak).
 - Larger or uncertain ones: an `inbox` issue in the repo that owns the target (global CLAUDE.md rules). A row names a filed issue only by its number. When a filing is denied, retry once as a plain `gh issue create ... --body-file <file>` call (no chaining, no inline body); a second denial becomes "not filed: <reason>" in the row, reported.
 - Watch-list rows you acted on get `fixed <date> <file>: expect <effect>`, so the next retro can check it.
-- `ledger.sh close <the paths you processed>` (moves the ledgers into `processed/`, kept 30 days; never `rm` them; records the retro for the deep cadence). Then `ledger.sh due` on the same paths must not say `retro due` again; a `deep retro due` line goes into the report (the next `due` starts it).
+- `ledger.sh close <the paths you processed>`, never a bare `close` (it would take the live ledgers of other sessions; a deep retro without ledgers closes nothing) (moves the ledgers into `processed/`, kept 30 days; never `rm` them; records the retro for the deep cadence). Then `ledger.sh due` on the same paths must not say `retro due` again; a `deep retro due` line goes into the report (the next `due` starts it).
 - Report one line per change (what, where, which cause), the net bytes from `retro-check.sh delta` and the context-size delta. Spell ids out for the user ("watch list item 7", not "W7").
 
 ## Running log format

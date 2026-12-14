@@ -10,6 +10,7 @@
 #   ledger.sh due [PATH...]           is a retro worth running? exit 0 = due, 1 = skip (the ledgers stay for the next one);
 #                                     a line `deep retro due: ...` (also exit 0) asks for the periodic deep retro
 #   ledger.sh close [PATH...]         after a retro: move every ledger with entries into processed/<date>/ (kept 30 days)
+#   ledger.sh deep-start              before starting a deep retro: claim it (no second one for 24 hours)
 #   ledger.sh deep-done               after a deep retro: restart its cadence
 #
 # Default FILE: <git common dir>/agent-ledgers/<branch>-<session>.md (outside the work tree, survives worktree
@@ -82,20 +83,6 @@ case "$cmd" in
     d="$(base_dir)${1:+/$1}"; mkdir -p "$d" && printf '%s\n' "$d" ;;
   kinds) printf '%s\n' "$KINDS" ;;
   due)
-    # Deep retro (the whole watch list and the convergence pass, aw-retro "Deep retro"): due when at least one retro
-    # was closed since the last deep one and the last deep one is 7+ days or 10+ retros old (never one: days count as
-    # infinite). The cadence lives in <base dir>/retro-history, one `<date> <epoch> retro|deep` line per event.
-    h="$(base_dir)/retro-history"; now=$(date +%s)
-    since=0; last=0
-    if [ -f "$h" ]; then
-      since=$(awk '$3=="deep"{n=0;next} $3=="retro"{n++} END{print n+0}' "$h")
-      last=$(awk '$3=="deep"{e=$2} END{print e+0}' "$h")
-    fi
-    days=$(( (now - last) / 86400 ))
-    if [ "$since" -ge 1 ] && { [ "$days" -ge 7 ] || [ "$since" -ge 10 ]; }; then
-      [ "$last" = 0 ] && ago="no deep retro yet" || ago="last one $days days ago"
-      echo "deep retro due: $since retros since the last deep one, $ago"; exit 0
-    fi
     # Due when the unprocessed ledgers hold RETRO_MIN_MINUTES (default 5) of friction, or any entry whose kind
     # means an instruction or a check was wrong (escaped, wrong-instruction). Wins and [check] lines do not count.
     # PATH: ledger files or dirs (searched two levels deep); default: every unprocessed ledger of this repository.
@@ -106,10 +93,32 @@ case "$cmd" in
     entries=$(printf '%s' "$lines" | grep -c . || true)
     mins=$(printf '%s\n' "$lines" | sed -n 's/^- \[[a-z-]*\] \([0-9]*\)m -> .*/\1/p' | awk '{s+=$1} END {print s+0}')
     strong=$(printf '%s\n' "$lines" | grep -cE '^- \[(escaped|wrong-instruction)\]' || true)
+    rc=1
     if [ "$mins" -ge "${RETRO_MIN_MINUTES:-5}" ] || [ "$strong" -gt 0 ]; then
-      echo "retro due: $entries entries, $mins min, $strong escaped or wrong-instruction"; exit 0
+      echo "retro due: $entries entries, $mins min, $strong escaped or wrong-instruction"; rc=0
+    else
+      echo "retro skipped: $entries entries, $mins min, none escaped or wrong-instruction (ledgers kept for the next retro)"
     fi
-    echo "retro skipped: $entries entries, $mins min, none escaped or wrong-instruction (ledgers kept for the next retro)"; exit 1
+    # Deep retro (the whole watch list and the convergence pass, aw-retro "Deep retro"): due when at least one retro
+    # was closed since the last deep one and the last deep one is 7+ days or 10+ retros old (never one: days count as
+    # infinite), unless a deep retro was claimed (`deep-start`) in the last 24 hours and has not finished. The cadence
+    # lives in <base dir>/retro-history, one `<date> <epoch> retro|deep-start|deep` line per event.
+    h="$(base_dir)/retro-history"; now=$(date +%s); since=0; last=0; started=0
+    if [ -f "$h" ]; then
+      since=$(awk '$3=="deep"{n=0;next} $3=="retro"{n++} END{print n+0}' "$h")
+      last=$(awk '$3=="deep"{e=$2} END{print e+0}' "$h")
+      started=$(awk '$3=="deep"{s=0} $3=="deep-start"{s=$2} END{print s+0}' "$h")
+    fi
+    days=$(( (now - last) / 86400 ))
+    if [ "$since" -ge 1 ] && { [ "$days" -ge 7 ] || [ "$since" -ge 10 ]; }; then
+      if [ "$started" -gt 0 ] && [ $((now - started)) -lt 86400 ]; then
+        echo "deep retro running: claimed $(( (now - started) / 60 )) min ago (no second one)"
+      else
+        [ "$last" = 0 ] && ago="no deep retro yet" || ago="last one $days days ago"
+        echo "deep retro due: $since retros since the last deep one, $ago"; rc=0
+      fi
+    fi
+    exit $rc
     ;;
   close)
     # Processed ledgers leave the scan without being destroyed: a ledger that stays behind would keep `due` true
@@ -126,8 +135,11 @@ case "$cmd" in
     mkdir -p "$(base_dir)" && printf '%s %s retro\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
     find "$(base_dir)/processed" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -r {} + 2>/dev/null
     ;;
+  deep-start)
+    mkdir -p "$(base_dir)" && printf '%s %s deep-start\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
+    echo "deep retro claimed for 24 hours" ;;
   deep-done)
     mkdir -p "$(base_dir)" && printf '%s %s deep\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
     echo "deep retro recorded: the next one is due in 7 days or after 10 retros" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
 esac
