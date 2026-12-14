@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Added
+
+- `/aw-specify` records a probe for every behaviour claim before an issue becomes `ready`. The spec template has a `## Claims` table (ID, claim, probe command, observed output); a statement about how existing code, a tool or the running app behaves is tagged `[C<n>]` and needs its row, a claim that cannot be probed says `unverified: <reason>`, and a spec that states none says `none: <reason>`. The new `bin/spec-ready.sh` checks the body and only then runs the `ready` label edit (`spec-ready.sh check <file>` checks alone); it refuses a tag without a row, a blank or placeholder cell, a duplicate ID and a bare `unverified` (#222).
+
 ### Changed
 
 - `/aw-retro` judges the whole instruction set, not the single fix. A session retro no longer writes a prose rule for a cause seen once (it corrects wrong instructions and adds mechanisms, and watches the rest). A new *deep retro* runs every 7 days or 10 retros on the strong model tier (`WF_MODEL_STRONG`): `ledger.sh due` prints `deep retro due` next to its usual line (`ledger.sh close` records each retro, `deep-start` claims a deep retro for 24 hours so parallel sessions do not start a second one, `deep-done` restarts the cadence). It reads the whole watch list, decides every cause family seen 5+ times (a mechanism, an `inbox` issue, or `accepted`), deletes old single-sighting rules nobody hit, runs the convergence pass over on-demand files too, and prunes the log into `retro-archive.md`.
