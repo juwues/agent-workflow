@@ -7,8 +7,10 @@
 #   ledger.sh [-f FILE] path          print the ledger file
 #   ledger.sh dir [NAME]              print (and create) the shared ledger dir, e.g. one per orchestration run
 #   ledger.sh kinds                   list entry kinds
-#   ledger.sh due [PATH...]           is a retro worth running? exit 0 = due, 1 = skip (the ledgers stay for the next one)
+#   ledger.sh due [PATH...]           is a retro worth running? exit 0 = due, 1 = skip (the ledgers stay for the next one);
+#                                     a line `deep retro due: ...` (also exit 0) asks for the periodic deep retro
 #   ledger.sh close [PATH...]         after a retro: move every ledger with entries into processed/<date>/ (kept 30 days)
+#   ledger.sh deep-done               after a deep retro: restart its cadence
 #
 # Default FILE: <git common dir>/agent-ledgers/<branch>-<session>.md (outside the work tree, survives worktree
 # removal, visible to every worktree of the repo). Orchestrated workers get an explicit -f from their spec.
@@ -80,6 +82,20 @@ case "$cmd" in
     d="$(base_dir)${1:+/$1}"; mkdir -p "$d" && printf '%s\n' "$d" ;;
   kinds) printf '%s\n' "$KINDS" ;;
   due)
+    # Deep retro (the whole watch list and the convergence pass, aw-retro "Deep retro"): due when at least one retro
+    # was closed since the last deep one and the last deep one is 7+ days or 10+ retros old (never one: days count as
+    # infinite). The cadence lives in <base dir>/retro-history, one `<date> <epoch> retro|deep` line per event.
+    h="$(base_dir)/retro-history"; now=$(date +%s)
+    since=0; last=0
+    if [ -f "$h" ]; then
+      since=$(awk '$3=="deep"{n=0;next} $3=="retro"{n++} END{print n+0}' "$h")
+      last=$(awk '$3=="deep"{e=$2} END{print e+0}' "$h")
+    fi
+    days=$(( (now - last) / 86400 ))
+    if [ "$since" -ge 1 ] && { [ "$days" -ge 7 ] || [ "$since" -ge 10 ]; }; then
+      [ "$last" = 0 ] && ago="no deep retro yet" || ago="last one $days days ago"
+      echo "deep retro due: $since retros since the last deep one, $ago"; exit 0
+    fi
     # Due when the unprocessed ledgers hold RETRO_MIN_MINUTES (default 5) of friction, or any entry whose kind
     # means an instruction or a check was wrong (escaped, wrong-instruction). Wins and [check] lines do not count.
     # PATH: ledger files or dirs (searched two levels deep); default: every unprocessed ledger of this repository.
@@ -107,7 +123,11 @@ case "$cmd" in
       grep -qE '^- \[[a-z-]+\] ' "$f" 2>/dev/null || continue
       mkdir -p "$dest" && mv "$f" "$dest/$(basename "$(dirname "$f")")-$(basename "$f")" && echo "closed $f"
     done
+    mkdir -p "$(base_dir)" && printf '%s %s retro\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
     find "$(base_dir)/processed" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -r {} + 2>/dev/null
     ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
+  deep-done)
+    mkdir -p "$(base_dir)" && printf '%s %s deep\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
+    echo "deep retro recorded: the next one is due in 7 days or after 10 retros" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
 esac

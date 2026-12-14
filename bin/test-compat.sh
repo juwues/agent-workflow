@@ -25,7 +25,7 @@ check "no old name is a skill folder" '! grep -v "^#" "$R" | awk "NF { print \$1
 
 # old-name check: no old skill name of the map is left in the text of this checkout. Outside compat/ (the map) only
 # history may name a skill as it was called then: the files matching OLD_NAME_OK (basename globs).
-OLD_NAME_OK="CHANGELOG* retro-log.md"
+OLD_NAME_OK="CHANGELOG* retro-log.md retro-archive.md retro-size.md"
 old_name_hits() { # old_name_hits <root>: `<file>:<line>:<text>` of every old skill name in the TRACKED files of <root> (git grep), compat/ left out
   local root=$1 o x
   set --

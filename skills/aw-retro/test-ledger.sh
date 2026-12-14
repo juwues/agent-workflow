@@ -27,4 +27,23 @@ for c in due close; do
 done
 [ -f "$B" ] && [ -f "$D/other.md" ]; ok "refused close moved nothing" "$?" 0
 
+# deep retro cadence: <base dir>/retro-history
+H="$D/retro-history"; rm -f "$H"
+bash "$L" close "$T/none" >/dev/null 2>&1
+ok "close records a retro" "$(grep -c ' retro$' "$H")" 1
+out=$(bash "$L" due "$T/none"); rc=$?
+ok "first retro without a deep one: deep due" "$rc $(printf '%s' "$out" | grep -c '^deep retro due')" "0 1"
+bash "$L" deep-done >/dev/null
+out=$(bash "$L" due "$T/none"); rc=$?
+ok "right after deep-done: not due" "$rc $(printf '%s' "$out" | grep -c '^deep')" "1 0"
+for i in 1 2 3 4 5 6 7 8 9; do bash "$L" close "$T/none" >/dev/null; done
+bash "$L" due "$T/none" >/dev/null; ok "9 retros in a day: not due" "$?" 1
+bash "$L" close "$T/none" >/dev/null
+out=$(bash "$L" due "$T/none"); ok "10 retros: deep due" "$(printf '%s' "$out" | grep -c '^deep retro due: 10 retros')" 1
+old=$(( $(date +%s) - 8 * 86400 ))
+printf '2026-01-01 %s deep\n2026-01-02 %s retro\n' "$old" "$old" >"$H"
+out=$(bash "$L" due "$T/none"); ok "deep 8 days old, 1 retro since: due" "$(printf '%s' "$out" | grep -c 'last one 8 days ago')" 1
+printf '2026-01-01 %s deep\n' "$old" >"$H"
+bash "$L" due "$T/none" >/dev/null; ok "deep 8 days old, no retro since: not due" "$?" 1
+
 exit $fail
