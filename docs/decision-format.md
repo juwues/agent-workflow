@@ -144,5 +144,5 @@ the golden fixtures in `docs/contract-fixtures/` and a reference reader (`bin/co
 | `bin/decide.sh` | `request` (builds from question lines), `check` (cap plus overview shape), `status` (`reads as`), `resolve` (resume text), `resume` (a stage's Resume step: `none`, `waiting` or the resume text), `digest` (answer hint) |
 | `reference/decisions.md` | one-way or two-way, how to write a request and a record, parking and the Resume step |
 | `reference/coordination.md` ("Decisions and the user"), `skills/aw-coordinate/task-template.md` | the coordinator's sweep and digest, what to quote to the resumed worker |
-| `skills/aw-ui-design/SKILL.md` sections 1, 3, 7 | round comment template: questions instead of variants and axes |
+| `skills/aw-ui-design/SKILL.md` sections 1, 7 and `first-round.md` section 3 | round comment template: questions instead of variants and axes |
 | `skills/aw-specify/SKILL.md` section 5 | options comment uses the overview shape |

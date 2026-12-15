@@ -34,7 +34,7 @@ ok "nothing names 'orchestrate section 5' as the home of the rules any more" \
 
 o=skills/aw-coordinate/SKILL.md
 ok "the coordinator skill points to reference/decisions.md" 'grep -qF "agent-workflow/reference/decisions.md" "$o"'
-rec=$(grep -F "**Lost coordinator session**" "$o")
+rec=$(grep -hF "**Lost coordinator session**" "$o" skills/aw-coordinate/events.md)
 ok "recovery reads the issue status first, the phase label second" \
   'case "$rec" in *"issue-status.sh get"*"phase:"*) case "${rec%%issue-status.sh get*}" in *"phase:"*) false ;; *) true ;; esac ;; *) false ;; esac'
 
