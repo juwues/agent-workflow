@@ -26,6 +26,15 @@
 #        is no longer in the status it had at the first look (or already completed/failed then). Exit 2 `unchanged`
 #        after --max-secs (default: until a change), 1 on an unreadable worker-show.
 #   --force (start, settle): start a queued task although a non-terminal Task of any Run of the repo already names its issue.
+#   Machine budget (start, settle): besides the Run's slots, a queued task starts only while the dispatched top-level workers
+#     of EVERY Run on this machine (a lead's helpers take no slot; starts of this call count) are below WF_MACHINE_MAX_WORKERS
+#     (default 6, 0 = off) and the 5-minute load average is not above WF_LOAD_MAX (default auto = 1.5 x CPUs, 0 = off). A hold
+#     leaves the task queued, prints `held: <reason>` and exits 0. When nothing of this Run is running (no worker report will
+#     wake the coordinator) the end line says so: run `next.sh start --wait <secs> ...` as a background command. An unreadable
+#     machine listing or load reading is a warning on stderr, never a hold.
+#   --wait <secs> (start, settle): while held and no worker of this Run is running, poll every NEXT_POLL seconds (default 30)
+#     for that long; starts when the budget frees, else ends with the `held:` line. Run it in the background (foreground limit 2 min).
+#   --ignore-budget (start, settle): skip the machine budget for this call.
 #
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
@@ -48,7 +57,12 @@ BIN="$DIR/../../bin" # the shared scripts (lib.sh, decide.sh, proto-serve.sh)
 . "$BIN/lib.sh"
 
 run=""
-endturn() { echo "next: end your turn; Orca wakes you when a worker reports, asks or stops (never run check --wait)"; }
+NOWAKE=""
+endturn() {
+  if [ -n "$NOWAKE" ]; then # held by the machine budget with no worker of this Run running: Orca has nothing to wake us with
+    echo "next: end your turn; no worker of this Run is running, so nothing wakes you: run \`$NOWAKE\` as a background command (it exits when the budget frees)"
+  else echo "next: end your turn; Orca wakes you when a worker reports, asks or stops (never run check --wait)"; fi
+}
 die() { echo "next.sh: $*" >&2; exit 64; }
 fail() { # fail <stage> <message> [exit code]
   declare -F flush_starts >/dev/null && flush_starts # launched starts still run; collect them, never lose a started line
@@ -63,7 +77,7 @@ orca_o() { # orca_o <stage> <orchestration args...>: stdout in $TMP/out; fail th
 run_flag() { [ -n "$run" ] && echo "--run $run"; return 0; }
 
 cmd=${1:-}
-[ -n "$cmd" ] || { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+[ -n "$cmd" ] || { sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 shift
 
 if [ "$cmd" = queue ]; then
@@ -139,7 +153,7 @@ if [ "$cmd" = watch ]; then
 fi
 
 case "$cmd" in settle|start) ;; *) die "unknown command '$cmd'" ;; esac
-ledger=""; dispatch=""; port=""; max=""; force=0; DUP=""
+ledger=""; dispatch=""; port=""; max=""; force=0; DUP=""; wait=""; ignore=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --ledger) ledger=${2:?}; shift 2 ;;
@@ -149,9 +163,12 @@ while [ $# -gt 0 ]; do
     --run) run=${2:?}; shift 2 ;;
     --max) max=${2:?}; shift 2 ;;
     --force) force=1; shift ;;
+    --wait) wait=${2:?}; shift 2 ;;
+    --ignore-budget) ignore=1; shift ;;
     *) die "unknown flag $1" ;;
   esac
 done
+case "$wait" in *[!0-9]*) die "--wait takes whole seconds" ;; esac
 [ -n "$ledger" ] || die "--ledger <run ledger dir> is required"
 [ "$cmd" = start ] || [ -n "$dispatch" ] || die "settle: --dispatch <id> is required"
 # settle never creates the ledger: a relative or wrong --ledger would free the port in a stray dir and report success (#146)
@@ -190,6 +207,83 @@ count_active() { # sets ACTIVE: dispatched top-level workers in the Run (no subs
 drop_line() { tail -n +2 "$ledger/queue" >"$ledger/queue.tmp"; mv "$ledger/queue.tmp" "$ledger/queue"; }
 free_port() { [ -z "${1:-}" ] || bash "$DIR/spec.sh" release-port "$1" --ledger "$ledger" >/dev/null 2>&1; return 0; }
 park_failed() { printf '%s\t%s\n' "$1" "$2" >>"$ledger/failed-starts"; }
+
+# --- machine budget (#228) ---
+# fetch_rows [--run <id>]: append the worker rows (at most 5 pages of 100, newest first) to $TMP/rows.jsonl; SCOPE = the
+# list's scope.source. Without --run, Orca lists every Run only for a caller bound to none; a coordinator is bound to its Run.
+fetch_rows() {
+  local cur="" p=0 args
+  while [ $p -lt 5 ]; do
+    args=(orchestration worker-list --environment local --json --full --limit 100 "$@")
+    [ -z "$cur" ] || args+=(--cursor "$cur")
+    orca "${args[@]}" >"$TMP/m.out" 2>"$TMP/m.err" || return 1
+    jq -e '.result.workers | type == "array"' "$TMP/m.out" >/dev/null 2>&1 || return 1
+    SCOPE=$(jq -r '.result.scope.source // "all"' "$TMP/m.out")
+    jq -c '.result.workers[]' "$TMP/m.out" >>"$TMP/rows.jsonl" || return 1
+    cur=$(jq -r 'if .result.page.hasMore == true then (.result.page.nextCursor // "") else "" end' "$TMP/m.out")
+    [ -n "$cur" ] || return 0
+    p=$((p + 1))
+  done
+}
+
+machine_count() { # sets MACH: dispatched top-level workers of every Run on this machine ("" = unreadable)
+  local ids id
+  MACH=""; : >"$TMP/rows.jsonl"; SCOPE=all
+  fetch_rows || return 1
+  if [ "$SCOPE" != all ]; then # bound or scoped to one Run: read the newest 30 Runs one by one
+    : >"$TMP/rows.jsonl"
+    orca orchestration run-list --environment local --json --full --limit 30 >"$TMP/runs.out" 2>/dev/null || return 1
+    ids=$(jq -r '.result.runs[]?.id' "$TMP/runs.out" 2>/dev/null) || return 1
+    [ -n "$ids" ] || return 1
+    for id in $ids; do fetch_rows --run "$id" || return 1; done
+  fi
+  MACH=$(jq -s '[.[].taskId // empty] as $tasks
+    | [.[] | select(.dispatchStatus == "dispatched")
+       | select((.projection.parent.taskId // null) as $p | $p == null or ($tasks | index($p)) == null)] | length' "$TMP/rows.jsonl" 2>/dev/null) || { MACH=""; return 1; }
+}
+
+load5() { # the 5-minute load average, numeric ("" = unreadable); LC_ALL=C keeps the decimal point
+  LC_ALL=C uptime 2>/dev/null | sed -n 's/.*load averages\{0,1\}: *//p' | tr ',' ' ' | awk '$2 ~ /^[0-9]+(\.[0-9]+)?$/ { print $2; exit }'
+}
+
+load_limit() { # the numeric limit of WF_LOAD_MAX ("" = off or unusable; a warning names the latter)
+  local n
+  case "$WF_LOAD_MAX" in
+    0 | off | "") return 0 ;;
+    auto)
+      n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+      case "$n" in "" | *[!0-9]*) echo "next.sh: budget: CPU count unreadable, WF_LOAD_MAX=auto not applied" >&2; return 0 ;; esac
+      awk -v n="$n" 'BEGIN { printf "%g", n * 1.5 }' ;;
+    *[!0-9.]*) echo "next.sh: budget: WF_LOAD_MAX='$WF_LOAD_MAX' is not a number, auto or 0: load not checked" >&2 ;;
+    *) echo "$WF_LOAD_MAX" ;;
+  esac
+}
+
+MACH_READ=0; MACH=""
+budget_hold() { # budget_hold <starts launched in this call>: sets HOLD to the reason a task may not start now ("" = go)
+  local launched=$1 cap lim l
+  HOLD=""
+  [ "$ignore" = 0 ] || return 0
+  cap=${WF_MACHINE_MAX_WORKERS:-0}
+  case "$cap" in "" | *[!0-9]*) echo "next.sh: budget: WF_MACHINE_MAX_WORKERS='$cap' is not a number: cap not applied" >&2; cap=0 ;; esac
+  if [ "$((10#$cap))" -gt 0 ]; then
+    if [ "$MACH_READ" = 0 ]; then
+      MACH_READ=1; machine_count || echo "next.sh: budget: machine worker list unreadable, the cap is not applied" >&2
+    fi
+    if [ -n "$MACH" ] && [ $((MACH + launched)) -ge "$((10#$cap))" ]; then
+      HOLD="machine $((MACH + launched))/$((10#$cap)) workers over all Runs (WF_MACHINE_MAX_WORKERS)"; return 0
+    fi
+  fi
+  lim=$(load_limit)
+  if [ -n "$lim" ]; then
+    l=$(load5)
+    if [ -z "$l" ]; then echo "next.sh: budget: load unreadable (uptime), not checked" >&2
+    elif awk -v a="$l" -v b="$lim" 'BEGIN { exit !(a > b) }'; then
+      HOLD="load $l (5-minute average) > $lim (WF_LOAD_MAX=$WF_LOAD_MAX)"
+    fi
+  fi
+  return 0
+}
 
 spec_repo() { # spec_repo <spec.sh args>: the repo of the issue: --repo of the queued args, else the run repo ("" = unknown)
   local i j
@@ -230,11 +324,21 @@ flush_starts() {
 finish_starts() { flush_starts; [ -z "$STARTFAIL" ] || fail start "$STARTFAIL"; }
 
 fill() {
-  local line title specs starts spec start stage n sf tid p base launched=0 out err
+  local line title specs starts spec start stage n sf tid p base launched=0 out err t0=$SECONDS
   count_active; base=$ACTIVE
   while [ -s "$ledger/queue" ]; do
     if [ $((base + launched)) -ge "$max" ]; then
       finish_starts; echo "slots: $((base + launched))/$max busy, $(wc -l <"$ledger/queue" | tr -d ' ') queued"; return 0
+    fi
+    budget_hold "$launched"
+    if [ -n "$HOLD" ]; then
+      # nothing of this Run running: no worker report will wake the coordinator, so wait here when asked (--wait)
+      if [ -n "$wait" ] && [ $((base + launched)) -eq 0 ] && [ $((SECONDS - t0)) -lt "$((10#$wait))" ]; then
+        sleep "${NEXT_POLL:-30}"; MACH_READ=0; continue
+      fi
+      finish_starts; echo "held: $HOLD, $(wc -l <"$ledger/queue" | tr -d ' ') queued, none started"
+      [ $((base + launched)) -ne 0 ] || NOWAKE="$DIR/next.sh start --wait 1800 --ledger $ledger${run:+ --run $run}"
+      return 0
     fi
     line=$(head -1 "$ledger/queue")
     IFS=$'\t' read -r title specs starts <<<"$line"

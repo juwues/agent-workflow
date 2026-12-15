@@ -11,6 +11,7 @@ WF_PORTS=3101-3105                    # dev-server/E2E ports, one per concurrent
 WF_PROTO_PORTS=3111-3119              # prototype previews that stay up until the issue leaves Design (proto-serve.sh); outside WF_PORTS
 # WF_PROTO_CMD="npm run dev"           # how a preview starts, run in the worktree (sh -c): {port} is replaced by the preview port, PORT is exported too. For a dev server that ignores PORT or lives in a subfolder: "npm --prefix ui run dev -- --port {port} --strictPort"
 # WF_MAX_WORKERS=3                    # concurrent workers in the Run; usually set globally, here only to differ
+# WF_MACHINE_MAX_WORKERS=6            # workers of all Runs on this machine (next.sh holds starts at the cap, 0 = off) and WF_LOAD_MAX=auto (hold while the 5-minute load is above it, auto = 1.5 x CPUs, 0 = off): machine-wide, so set them globally
 # WF_MODEL_HEAVY=opus                 # any WF_MODEL_* tier (install.sh sets them globally), here only to differ
 WF_RISK_GLOBS=()                      # quoted globs, e.g. ('store/**' 'server/**'): PRs touching them get a separate reviewer; ** = any depth
 WF_IGNORE_GLOBS=(package-lock.json)   # not counted for the diff-size route

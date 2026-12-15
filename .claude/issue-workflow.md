@@ -47,7 +47,7 @@
 
 ## Orchestration
 
-- runner: Orca; max workers: the default 3 (`WF_MAX_WORKERS`)
+- runner: Orca; max workers: the default 3 (`WF_MAX_WORKERS`), 6 on the machine (`WF_MACHINE_MAX_WORKERS`)
 - executable facts: `.claude/issue-workflow.sh` (risk globs, verify via `test.sh`, after-merge); no build, deploy check or PR-body check
 - merge gate: no pre-merge hook; CI as under "Verification". `merge-pr.sh prep` runs `wf_verify`; `merge-pr.sh after` fast-forwards the main checkout and reruns `install.sh` when `skills/*` dirs or `install.sh` changed.
 - release: `docs/releasing.md` says when one is due; the generic run-end step of `/aw-coordinate` applies: when `## [Unreleased]` has entries, `bin/release.sh --dry-run` and a question in the final report; the release itself only on the user's go.

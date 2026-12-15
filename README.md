@@ -12,7 +12,7 @@ bash agent-workflow/install.sh       # checks the requirements, asks a few quest
 cd <your repo> && claude             # then: /aw-setup
 ```
 
-`/aw-setup` reads the repo (scripts, CI checks, UI or not, docs), drafts the profile and config, asks only what it could not tell, creates the labels and opens a PR with the setup. Rerun `/aw-setup update` when the project changes. A first issue then goes like this:
+`/aw-setup` reads the repo (scripts, CI checks, UI or not, docs), drafts the profile and config, asks only what it could not tell, creates the labels and opens a PR. Rerun `/aw-setup update` when the project changes. A first issue:
 
 1. You open an issue with only a title, say "Export the list as CSV" (#12).
 2. In `claude`, you type `/aw-specify 12`.
@@ -32,8 +32,8 @@ A question only you can answer **parks** the issue as a comment. Answer there an
 - Both platforms: [Claude Code](https://claude.com/claude-code), `git`, `bash` (3.2 is enough), `jq`, `python3` and [`gh`](https://cli.github.com), logged in (`gh auth login`) and at least `GH_MIN` of [bin/lib.sh](bin/lib.sh), the one place the minimum versions live.
 - macOS: `brew install gh jq python`; the system `bash` and `git` do.
 - Linux: `sudo apt install jq python3 lsof`, and `gh` from [GitHub's apt/rpm repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) (distribution packages are older than `GH_MIN`); `lsof` is only for prototype previews.
-- `bash install.sh --check` (in your clone) checks all of it and changes nothing. CI runs the test suite on macOS and Ubuntu.
-- Optional, not shipped here: `/ui-canvas`, `prototype`, `harvesting-session-knowledge` and the Impeccable plugin. `/code-review` is built into Claude Code. A step whose tool is missing is skipped, reported or falls back as its skill says.
+- `bash install.sh --check` (in your clone) checks all of it, changing nothing. CI runs the test suite on macOS and Ubuntu.
+- Optional, not shipped here: `/ui-canvas`, `prototype`, `harvesting-session-knowledge` and the Impeccable plugin. `/code-review` is built into Claude Code. A step whose tool is missing is skipped, reported or falls back.
 
 ## Without and with Orca
 
@@ -54,16 +54,16 @@ Without `orca` on PATH, `/aw-coordinate 12 15 #18` runs in subagent mode: it scr
 2. Check: `bash install.sh --check` warns when your Orca is older than the minimum; `/aw-coordinate` warns too, neither blocks. Minimum and tested version are `ORCA_MIN` and `ORCA_TESTED`: `bash -c '. ~/.claude/agent-workflow/bin/lib.sh; echo "$ORCA_MIN $ORCA_TESTED"'`.
 3. In your repo: `/aw-coordinate 12 15 #18`, or an idea in plain words.
 
-`WF_MAX_WORKERS` (default `3`) is how many workers run at once. `WF_PORTS` (`3101-3105`; prototype previews check it without Orca too) gives each worker a dev-server and E2E port, so the range needs at least that many ports. `WF_PROTO_PORTS` (`3111-3119`) holds the prototype previews that stay up until the issue leaves Design; keep it outside `WF_PORTS`.
+`WF_PORTS` (`3101-3105`; prototype previews check it without Orca too) gives each worker a dev-server and E2E port, so the range needs at least `WF_MAX_WORKERS` ports. `WF_PROTO_PORTS` (`3111-3119`) holds the previews that stay up until the issue leaves Design; keep it outside `WF_PORTS`.
 
 ## Install
 
-`install.sh` links every `skills/*` into `~/.claude/skills/` and this checkout to `~/.claude/agent-workflow` (the skills read `reference/` and run `bin/` through it). Every skill starts with `aw-`: type `/aw-` to list them. In a terminal it asks, and records the answers in `~/.claude/agent-workflow-settings.sh`:
+`install.sh` links every `skills/*` into `~/.claude/skills/` and this checkout to `~/.claude/agent-workflow` (the skills read `reference/` and run `bin/` through it). Every skill starts with `aw-`: type `/aw-` to list them. In a terminal it asks and records the answers in `~/.claude/agent-workflow-settings.sh`:
 
 - **Models**, one per tier (default / strong / fast / heavy, see [Settings](#settings)): a Claude Code alias; Enter keeps the value shown. Without prompts: `--models balanced|quality|budget`, or `--model-<tier> <id>`.
 - **Global rules**: the author's [global/CLAUDE.md](global/CLAUDE.md), off by default. The prompt prints one line per rule, with `needs:` where a rule names an optional skill. On: linked as `~/.claude/CLAUDE.md`, or one import line appended to your own (a backup is kept).
 
-A rerun without a terminal (or with `--yes`) keeps every recorded choice and never overwrites a real file where a link belongs. All flags, `--uninstall` among them: the header of [install.sh](install.sh). Edit skills in this repo only.
+A rerun without a terminal (or with `--yes`) keeps every recorded choice and never overwrites a real file where a link belongs. All flags: the header of [install.sh](install.sh). Edit skills in this repo only.
 
 Without `/aw-setup`: copy [reference/project-profile.md](reference/project-profile.md) to `<project>/.claude/issue-workflow.md` and [reference/project-config.sh](reference/project-config.sh) to `<project>/.claude/issue-workflow.sh`, fill them in and commit them.
 
@@ -78,6 +78,8 @@ Two sourced bash files, read in this order (later wins): built-in defaults, the 
 | `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, the root-cause subagent of a stuck lead, the deep retro |
 | `WF_MODEL_HEAVY` | `opus` | Coord. | workers for a new feature, a bigger UI change, complex technical work |
 | `WF_MAX_WORKERS` | `3` | Coord. | concurrent workers of one hand-off |
+| `WF_MACHINE_MAX_WORKERS` | `6` | Coord. | workers of all Runs on the machine; starts wait at it (`0` off) |
+| `WF_LOAD_MAX` | `auto` | Coord. | starts wait while the 5-min load is above it (`auto` 1.5 × CPUs) |
 | `WF_PORTS` | `3101-3105` | Coord. | one dev-server and E2E port per worker |
 | `WF_DIGEST_CAP` | `2h` | Coord. | how long the oldest unannounced decision request waits for the digest |
 | `WF_NO_WAIT_CI` | `0` | Coord. | `1`: merge prep does not wait for pending checks |
@@ -102,8 +104,8 @@ Fixed on purpose: label names and colours (clients read them), retro thresholds,
 - **`CLAUDE_CONFIG_DIR` is set**: not supported. Hooks and script paths assume `~/.claude`; `install.sh` warns. Unset it and rerun `install.sh`.
 - **Orca below the minimum**: `/aw-coordinate` relies on commands of `ORCA_MIN`. Update Orca; the warning goes.
 - **`gh` not logged in or too old**: `gh auth login`, or update `gh`. Screenshots in issue comments need `GH_MIN`. `install.sh --check` reports both.
-- **Hooks not firing** (a PR without `Closes #<n>` gets through): the hooks sit in each skill's frontmatter and run `~/.claude/agent-workflow/bin/guard.sh`, so they are live only while an `/aw-` skill runs. Check that this path exists, that `jq` and `python3` are installed, and restart sessions opened before the install.
-- **Claude Code on the web**: cloud sessions do not get these skills; what works there lives in the project's `CLAUDE.md`.
+- **Hooks not firing** (a PR without `Closes #<n>` gets through): the hooks sit in each skill's frontmatter and run `~/.claude/agent-workflow/bin/guard.sh`, live only while an `/aw-` skill runs. Check that this path exists, `jq` and `python3` are installed, and restart sessions opened before the install.
+- **Claude Code on the web**: cloud sessions get no skills; what works there lives in the project's `CLAUDE.md`.
 
 ## Vocabulary
 
