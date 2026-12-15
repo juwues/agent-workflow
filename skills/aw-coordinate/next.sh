@@ -30,8 +30,9 @@
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
 # and a port is free (spec.sh exit 3 leaves the task queued): spec.sh > <ledger>/<n>-<stage>.spec, task-create,
-# worker-start. A stage that runs again for an issue never overwrites the earlier round: the first start is <n>-<stage>.spec
-# (+ .receipt.json), later starts are <n>-<stage>-<k>.spec (+ -<k>.receipt.json; k counts spec files, a failed start takes one); the `started:` line names the spec path.
+# worker-start. A stage that runs again for an issue never overwrites the earlier round: the first start is <n>-<stage>.spec,
+# later starts are <n>-<stage>-<k>.spec (k counts spec files, a failed start takes one); the `started:` line names the spec path.
+# Model and effort per Dispatch come from `worker-show` (SKILL.md, final report), not from a copy of the start reply.
 # A queued task whose issue (`#<n>` leading the title, `#7+#8` batch titles included, or the spec's own `Issue #<n>` header) another
 # non-terminal Task of any Run of the repo already names is skipped as `duplicate` (failed-starts, exit 1 at the end): a second
 # coordinator, a rerun or a repeated `tandem push ... start` must not start a second lead. A Task whose spec names another
@@ -50,7 +51,7 @@ run=""
 endturn() { echo "next: end your turn; Orca wakes you when a worker reports, asks or stops (never run check --wait)"; }
 die() { echo "next.sh: $*" >&2; exit 64; }
 fail() { # fail <stage> <message> [exit code]
-  declare -F flush_starts >/dev/null && flush_starts # launched starts still run; collect them, never lose a receipt
+  declare -F flush_starts >/dev/null && flush_starts # launched starts still run; collect them, never lose a started line
   echo "next.sh: stage $1 failed: $2" >&2; endturn; exit "${3:-1}"
 }
 
@@ -223,7 +224,6 @@ flush_starts() {
       continue
     fi
     did=$(grep -oE 'ctx_[0-9a-f]+' "${ou[i]}" | head -1)
-    cp "${ou[i]}" "${sf[i]%.spec}.receipt.json" 2>/dev/null || true # launch.requested vs launch.effective for the final report
     echo "started: ${ti[i]} task=${td[i]} dispatch=${did:-?} port=${po[i]:-none} spec=${sf[i]}"
   done
 }
@@ -246,7 +246,7 @@ fill() {
       echo "next.sh: stage duplicate: '$title' skipped, Task $DUPINFO already names #$n (another coordinator, or a rerun); --force starts it anyway" >&2
       continue
     fi
-    sf="$ledger/$n-$stage.spec"; k=1 # a repeated stage never overwrites round 1's spec and receipt
+    sf="$ledger/$n-$stage.spec"; k=1 # a repeated stage never overwrites round 1's spec
     while [ -e "$sf" ]; do k=$((k + 1)); sf="$ledger/$n-$stage-$k.spec"; done
     bash "$DIR/spec.sh" "${spec[@]}" --ledger "$ledger" >"$sf" 2>"$TMP/err"; local rc=$?
     if [ $rc != 0 ]; then rm -f "$sf"; fi # no half-written spec that would use up an index

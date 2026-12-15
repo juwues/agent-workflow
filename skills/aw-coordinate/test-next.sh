@@ -208,25 +208,25 @@ NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc=$?
 WF_REPO=acme/app NEXT start --ledger "$T/ledger" --run run_two >/dev/null 2>"$T/err"; rc2=$?
 check "cross-Run: a spec without WF_REPO= blocks (fail closed)" '[ $rc = 1 ] && [ $rc2 = 0 ] && ! grep -q "task-create" "$T/state/calls"'
 
-# #190: a repeated stage keeps round 1's spec and receipt
+# #190: a repeated stage keeps round 1's spec; no start receipt is written (worker-show has model and effort)
 reset
 q "#7 design" design 7 --no-port -- --agent claude
 NEXT start --ledger "$T/ledger" >/dev/null 2>&1
-check "round 1: plain names" '[ -s "$T/ledger/7-design.spec" ] && [ -s "$T/ledger/7-design.receipt.json" ]'
-echo round1-marker >>"$T/ledger/7-design.spec"; echo '{"ok":true,"result":{"model":"opus","dispatchId":"ctx_r1"}}' >"$T/ledger/7-design.receipt.json"
-sum1=$(cat "$T/ledger/7-design.spec" "$T/ledger/7-design.receipt.json" | cksum)
+check "round 1: plain name, no receipt" '[ -s "$T/ledger/7-design.spec" ] && [ ! -e "$T/ledger/7-design.receipt.json" ]'
+echo round1-marker >>"$T/ledger/7-design.spec"
+sum1=$(cksum <"$T/ledger/7-design.spec")
 q "#7 design" design 7 --no-port -- --agent claude
 out=$(NEXT start --ledger "$T/ledger" 2>&1)
-check "round 2: -2 files, started line names the new spec" '[ -s "$T/ledger/7-design-2.spec" ] && [ -s "$T/ledger/7-design-2.receipt.json" ] && printf "%s" "$out" | grep -q "spec=.*/7-design-2.spec"'
+check "round 2: -2 files, started line names the new spec" '[ -s "$T/ledger/7-design-2.spec" ] && printf "%s" "$out" | grep -q "spec=.*/7-design-2.spec"'
 q "#7 design" design 7 --no-port -- --agent claude
 NEXT start --ledger "$T/ledger" >/dev/null 2>&1
-check "round 3: -3 files; round 1 is byte-identical" '[ -s "$T/ledger/7-design-3.spec" ] && [ -s "$T/ledger/7-design-3.receipt.json" ] && [ "$(cat "$T/ledger/7-design.spec" "$T/ledger/7-design.receipt.json" | cksum)" = "$sum1" ] && grep -q ctx_beef "$T/ledger/7-design-2.receipt.json"'
+check "round 3: -3 files; round 1 is byte-identical" '[ -s "$T/ledger/7-design-3.spec" ] && [ "$(cksum <"$T/ledger/7-design.spec")" = "$sum1" ] && ! ls "$T/ledger/"*.receipt.json >/dev/null 2>&1'
 reset
 q "#7 lead" lead 7 -- --agent claude
 touch "$T/state/fail_start"; NEXT start --ledger "$T/ledger" >/dev/null 2>&1; rm -f "$T/state/fail_start"
 q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" >/dev/null 2>&1
-check "a failed start keeps its spec: the retry takes -2, nothing is overwritten" '[ -s "$T/ledger/7-lead.spec" ] && [ ! -e "$T/ledger/7-lead.receipt.json" ] && [ -s "$T/ledger/7-lead-2.spec" ] && [ -s "$T/ledger/7-lead-2.receipt.json" ]'
+check "a failed start keeps its spec: the retry takes -2, nothing is overwritten" '[ -s "$T/ledger/7-lead.spec" ] && [ -s "$T/ledger/7-lead-2.spec" ]'
 reset; echo "39201 #1 lead" >"$T/ledger/ports"; echo "39202 #2 lead" >>"$T/ledger/ports"
 q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" >/dev/null 2>&1
