@@ -254,8 +254,9 @@ load_limit() { # the numeric limit of WF_LOAD_MAX ("" = off or unusable; a warni
       n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
       case "$n" in "" | *[!0-9]*) echo "next.sh: budget: CPU count unreadable, WF_LOAD_MAX=auto not applied" >&2; return 0 ;; esac
       awk -v n="$n" 'BEGIN { printf "%g", n * 1.5 }' ;;
-    *[!0-9.]*) echo "next.sh: budget: WF_LOAD_MAX='$WF_LOAD_MAX' is not a number, auto or 0: load not checked" >&2 ;;
-    *) echo "$WF_LOAD_MAX" ;;
+    *)
+      if printf '%s' "$WF_LOAD_MAX" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then echo "$WF_LOAD_MAX"
+      else echo "next.sh: budget: WF_LOAD_MAX='$WF_LOAD_MAX' is not a number, auto or 0: load not checked" >&2; fi ;;
   esac
 }
 
@@ -336,8 +337,8 @@ fill() {
       if [ -n "$wait" ] && [ $((base + launched)) -eq 0 ] && [ $((SECONDS - t0)) -lt "$((10#$wait))" ]; then
         sleep "${NEXT_POLL:-30}"; MACH_READ=0; continue
       fi
-      finish_starts; echo "held: $HOLD, $(wc -l <"$ledger/queue" | tr -d ' ') queued, none started"
-      [ $((base + launched)) -ne 0 ] || NOWAKE="$DIR/next.sh start --wait 1800 --ledger $ledger${run:+ --run $run}"
+      finish_starts; echo "held: $HOLD, $(wc -l <"$ledger/queue" | tr -d ' ') queued$([ "$launched" -gt 0 ] || echo ", none started")"
+      [ $((base + launched)) -ne 0 ] || NOWAKE=$(printf '%q ' "$DIR/next.sh" start --wait 1800 --ledger "$(cd "$ledger" && pwd)" ${run:+--run "$run"})
       return 0
     fi
     line=$(head -1 "$ledger/queue")

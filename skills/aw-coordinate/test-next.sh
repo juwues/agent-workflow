@@ -393,6 +393,22 @@ check "load: an unreadable uptime warns and does not hold" 'started && grep -q "
 reset; cfg WF_LOAD_MAX=abc; q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>"$T/err"
 check "load: a non-numeric limit warns and does not hold" 'started && grep -q "WF_LOAD_MAX" "$T/err"'
+for bad in . 1.5.3 1e3; do
+  reset; cfg "WF_LOAD_MAX=$bad"; echo 99 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+  NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>"$T/err"
+  check "load: a malformed limit '$bad' warns and does not hold" 'started && grep -q "WF_LOAD_MAX" "$T/err"'
+done
+reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x --max 9 2>&1)
+check "a start of this call: the held line never says none started" '[ "$(grep -c "^orchestration worker-start" "$T/state/calls")" = 0 ] || ! printf "%s" "$out" | grep -q "none started"'
+reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude; q "#8 lead" lead 8 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x --max 9 2>&1)
+check "one of two starts: held line without none started" 'printf "%s" "$out" | grep -q "^started: #7 lead" && printf "%s" "$out" | grep -q "^held: machine 6/6 workers.*, 1 queued$"'
+mkdir -p "$T/sp ace"; reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(cd "$T" && NEXT start --ledger "sp ace/../ledger" --run run_x 2>&1)
+check "the wait command quotes its paths and makes the ledger absolute" 'printf "%s" "$out" | grep -qF "$T/ledger --run run_x"; eval "set -- $(printf "%s" "$out" | tail -1 | sed -n "s/.*run \`\(.*\)\` as a background.*/\1/p")"; [ "$2" = start ] && [ "$5" = --ledger ] && [ "$6" = "$(cd "$T/ledger" && pwd)" ]'
 reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
 echo dispatched >"$T/state/dispatch_status"; : >"$T/state/calls"
 out=$(NEXT settle --dispatch ctx_aaa111 --ledger "$T/ledger" --run run_x 2>&1); rc=$?
