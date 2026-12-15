@@ -22,6 +22,12 @@ Copied unchanged from Design (`/aw-ui-design`), when it ran. UI issues only.
 ## Chosen approach
 The technical approach and why, in a few lines. Name the rejected approaches in one line (details are in the options comment).
 
+## Claims
+Every statement of how existing code, a tool or the running app behaves is tagged `[C<n>]` where it is made (ACs, approach, notes) and has a row here; `bin/spec-ready.sh` refuses a tag without a row, a blank cell and a duplicate ID. Probe on the default branch and paste the real output; a pipe in a cell is `\|`. A claim that cannot be probed says `unverified: <reason>` in Observed. A spec that states no such behaviour says one line instead: `none: <reason>`.
+| ID | Claim | Probe (command) | Observed (output) |
+|---|---|---|---|
+| C1 | <what holds today> | <command run> | <output> |
+
 ## Layout
 Light UI without a UX decision only: ASCII for desktop and mobile width. A structural sketch, not a visual spec; styling follows the design system.
 
