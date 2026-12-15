@@ -7,6 +7,8 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-15
+
 ### Added
 
 - `/aw-specify` records a probe for every behaviour claim before an issue becomes `ready`. The spec template has a `## Claims` table (ID, claim, probe command, observed output); a statement about how existing code, a tool or the running app behaves is tagged `[C<n>]` and needs its row, a claim that cannot be probed says `unverified: <reason>`, and a spec that states none says `none: <reason>`. The new `bin/spec-ready.sh` checks the body and only then runs the `ready` label edit (`spec-ready.sh check <file>` checks alone); it refuses a tag without a row, a blank or placeholder cell, a duplicate ID and a bare `unverified` (#222).
