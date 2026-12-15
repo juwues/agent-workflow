@@ -31,7 +31,8 @@ eq "no risk" "$(cd "$R" && bash "$DIR/../bin/merge-pr.sh" route --files "$T/file
 V="$T/verify"; mkdir -p "$V/skills/a" "$V/skills/b" "$V/skills/c"; git -C "$V" init -q; load "$V"
 cp "$DIR/../test.sh" "$V/test.sh"
 printf 'echo ok-a\n' >"$V/skills/a/test-a.sh"
-printf 'echo ran-c >>"$0.ran"\n' >"$V/skills/c/test-c.sh"
+# test-c finishes late: under the default parallel run, a --fail-fast stop must end it before it writes
+printf 'sleep 2; echo ran-c >>"$0.ran"\n' >"$V/skills/c/test-c.sh"
 run_verify() { (cd "$V" && . .claude/issue-workflow.sh && wf_verify 2>&1); }
 out=$(run_verify); eq "verify passes quietly" "$?:$out" "0:"
 rm -f "$V/skills/c/test-c.sh.ran"
@@ -62,8 +63,26 @@ sleep 1.5; kill -TERM "$tjpid" 2>/dev/null; wait "$tjpid" 2>/dev/null; sleep 3.5
 eq "test.sh TEST_JOBS: an interrupt stops the running suites" "$(ls "$V"/skills/*/*.late 2>/dev/null | wc -l | tr -d ' ')" 0
 printf 'echo ok-a\n' >"$V/skills/a/test-a.sh"; printf 'echo boom; exit 3\n' >"$V/skills/b/test-b.sh"; printf 'echo ran-c >>"$0.ran"\n' >"$V/skills/c/test-c.sh"
 rm -f "$V/skills/c/test-c.sh.ran"
-out=$(bash "$V/test.sh" --fail-fast 2>&1); rc=$?
-eq "test.sh --fail-fast: stops at the first failure" "$rc:$([ -f "$V/skills/c/test-c.sh.ran" ] && echo ran || echo not-run)" "1:not-run"
+out=$(TEST_JOBS=1 bash "$V/test.sh" --fail-fast 2>&1); rc=$?
+eq "test.sh --fail-fast (TEST_JOBS=1): stops at the first failure" "$rc:$([ -f "$V/skills/c/test-c.sh.ran" ] && echo ran || echo not-run)" "1:not-run"
+# #225: parallel --fail-fast stops as soon as any suite fails, also a later one while an earlier one still runs: the
+# running suites are ended (no .late), the failed one is shown with its output, the run does not wait for the slow ones
+rm -f "$V/.claude/test-d.sh"; for s in a c; do printf 'sleep 3; touch "$0.late"\n' >"$V/skills/$s/test-$s.sh"; done
+s0=$SECONDS; out=$(TEST_JOBS=3 bash "$V/test.sh" --fail-fast 2>&1); rc=$?; took=$((SECONDS - s0)); sleep 3.5
+eq "test.sh --fail-fast (TEST_JOBS=3): a later failure stops the run" "$rc:$(printf '%s\n' "$out" | grep -E '^(ok   |FAIL ) ' | sed 's/ ([0-9]*s)$//' | tr -s ' ' | tr '\n' '|')$(printf '%s' "$out" | grep -c boom)" "1:FAIL skills/b/test-b.sh|1"
+eq "test.sh --fail-fast (TEST_JOBS=3): the running suites are ended, not waited for" "$(ls "$V"/skills/*/*.late 2>/dev/null | wc -l | tr -d ' '):$([ "$took" -lt 3 ] && echo fast || echo "waited ${took}s")" "0:fast"
+eq "test.sh --fail-fast (TEST_JOBS=3): summary" "$(printf '%s\n' "$out" | tail -1)" "test.sh: 1 of 2 suites failed: skills/b/test-b.sh"
+# the default runs suites in parallel (half the CPUs, at most 6): test-a passes only while test-c runs beside it
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+if [ "${cpus:-0}" -ge 4 ] 2>/dev/null; then
+  rm -f "$V/skills/b/test-b.sh" "$V"/skills/*/*.late "$V/skills/c/test-c.sh.up"
+  printf 'i=0; while [ ! -f "${0%%/a/test-a.sh}/c/test-c.sh.up" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -f "${0%%/a/test-a.sh}/c/test-c.sh.up" ]\n' >"$V/skills/a/test-a.sh"
+  printf 'touch "$0.up"; sleep 1\n' >"$V/skills/c/test-c.sh"
+  out=$(cd "$T" && env -u TEST_JOBS bash "$V/test.sh" 2>&1); rc=$?
+  eq "test.sh: the default runs suites in parallel ($cpus CPUs)" "$rc:$(printf '%s\n' "$out" | tail -1)" "0:test.sh: 2/2 suites passed"
+  rm -f "$V/skills/c/test-c.sh.up"
+fi
+printf 'echo ok-a\n' >"$V/skills/a/test-a.sh"; printf 'echo boom; exit 3\n' >"$V/skills/b/test-b.sh"; printf 'echo ran-c >>"$0.ran"\n' >"$V/skills/c/test-c.sh"
 rm -f "$V/skills/b/test-b.sh" "$V/.claude/test-d.sh"
 out=$(bash "$V/test.sh" 2>&1); rc=$?
 eq "test.sh: all green" "$rc:$(printf '%s\n' "$out" | tail -1)" "0:test.sh: 2/2 suites passed"

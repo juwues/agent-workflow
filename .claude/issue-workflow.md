@@ -29,7 +29,7 @@
 
 ## Verification
 
-- gate command: `bash test.sh` = every `bin/test-*.sh`, `skills/*/test-*.sh` and `.claude/test-*.sh`, one summary naming the failed suites; `wf_verify` runs it with `--fail-fast`. `bash test.sh` takes 4-6 min alone, 10-18 min while parallel workers run suites: start it with `run_in_background` and `timeout: 3600000` (the 15 min default kills it) (the foreground limit is 2 min); run the suites that touch your change while working, `bash test.sh` before the PR.
+- gate command: `bash test.sh` = every `bin/test-*.sh`, `skills/*/test-*.sh` and `.claude/test-*.sh`, one summary naming the failed suites; `wf_verify` runs it with `--fail-fast`. The suites run in parallel (`TEST_JOBS`, default half the CPUs, at most 6; `TEST_JOBS=1` serial): about 4 min alone, longer while parallel workers run suites; start it with `run_in_background` and `timeout: 3600000` (the foreground limit is 2 min); run the suites that touch your change while working, `bash test.sh` before the PR.
 - CI: `.github/workflows/test.yml` runs `test.sh` on `macos-latest` (bash 3.2) and `ubuntu-latest` on every PR and on pushes to `main`; a Linux-only failure is fixed in the PR that shows it.
 - leak lint: `.claude/test-generic.sh` (in the suite) fails when `skills/**/*.md` or `reference/*.md` names a stack, a file layout or a 3+-digit issue; a deliberate exception is one line with its reason in `.claude/generic-allowlist.txt`.
 - shellcheck on touched scripts when installed (it was not on this machine).

@@ -15,7 +15,7 @@ WF_RISK_GLOBS=(
 )
 
 # cwd: the PR's worktree. The suites and their order live in test.sh (CI runs the same file); quiet on a pass,
-# stops at the first failing suite and shows it.
+# runs them in parallel and stops once one fails, showing it (#225).
 wf_verify() {
   local out
   out=$(bash test.sh --fail-fast 2>&1) && return 0

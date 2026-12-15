@@ -3,18 +3,19 @@
 # (.github/workflows/test.yml) and the merge gate (wf_verify in .claude/issue-workflow.sh) both call this.
 #
 #   bash test.sh               run all suites, then one summary naming the failed ones
-#   bash test.sh --fail-fast   stop at the first failing suite
+#   bash test.sh --fail-fast   stop once a suite fails: the running ones are stopped, the rest never start
 #
 # Each suite runs with the `bash` on PATH from the repo root; a failed suite shows the last 20 lines of its output
-# (TEST_TAIL=<n> for more: CI sets it). Each line carries the suite's seconds. TEST_JOBS=<n> runs n suites at once (CI sets
-# it: the suites are slow on the macOS runner); default 1, in order, which is what the merge gate uses.
+# (TEST_TAIL=<n> for more: CI sets it). Each line carries the suite's seconds, in suite order. The suites run in
+# parallel, each in its own temp dir: TEST_JOBS=<n> at once, default half the CPUs, at most 6 (CI sets 3); TEST_JOBS=1
+# runs them one after another (#225: 15 min serial, under 4 min with 6).
 # Exit: 0 all passed, 1 a suite failed (or none found), 64 usage.
 set -u
 fail_fast=0
 for a in "$@"; do
   case "$a" in
     --fail-fast) fail_fast=1 ;;
-    -h | --help) sed -n "2,11p" "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n "2,12p" "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "test.sh: unknown argument: $a" >&2; exit 64 ;;
   esac
 done
@@ -38,11 +39,13 @@ suites=""
 for f in bin/test-*.sh skills/*/test-*.sh .claude/test-*.sh; do
   [ -f "$f" ] && suites="$suites $f"
 done
-jobs=${TEST_JOBS:-1}
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+case "$cpus" in '' | *[!0-9]*) cpus=2 ;; esac
+jobs=$((cpus / 2)); [ "$jobs" -le 6 ] || jobs=6
+jobs=${TEST_JOBS:-$jobs}
 case "$jobs" in '' | *[!0-9]* | 0) jobs=1 ;; esac
-[ "$fail_fast" = 0 ] || jobs=1
 
-n=0; failed=""; xpid=""
+n=0; failed=""; xpid=""; stopped=""
 if [ "$jobs" -gt 1 ]; then  # workers in the background; the loop below prints each suite as soon as it and its predecessors are done
   i=0
   for f in $suites; do i=$((i + 1)); printf '%s %s\n' "$i" "$f"; done >"$R/list"
@@ -52,14 +55,26 @@ if [ "$jobs" -gt 1 ]; then  # workers in the background; the loop below prints e
   tree() { echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; done; }
   trap 'kill $(tree "$xpid") 2>/dev/null; rm -rf "$R"; exit 130' INT TERM
 fi
+# --fail-fast with workers: a later suite that already failed while the loop waits on an earlier one stops the run
+failed_later() {
+  local sec k
+  for sec in "$R"/*.sec; do
+    [ -f "$sec" ] || continue
+    k=${sec##*/}; k=${k%.sec}
+    [ "$k" -gt "$n" ] && [ "$(cat "$R/$k.rc")" != 0 ] && return 0
+  done
+  return 1
+}
 for f in $suites; do
   n=$((n + 1))
   if [ "$jobs" -gt 1 ]; then
     # a hung suite names itself: one line per 2 minutes while the loop waits on it (a cancelled CI runner leaves no other log)
     w=0
     while [ ! -f "$R/$n.sec" ] && kill -0 "$xpid" 2>/dev/null; do
+      if [ "$fail_fast" = 1 ] && failed_later; then stopped=$n; break; fi
       sleep 1; w=$((w + 1)); [ $((w % 120)) -ne 0 ] || echo "wait  $f (${w}s)"
     done
+    [ -z "$stopped" ] || break
     if [ -f "$R/$n.sec" ]; then
       out=$(cat "$R/$n.out"); rc=$(cat "$R/$n.rc"); sec=$(cat "$R/$n.sec")
     else out="test.sh: the worker for this suite did not run (TEST_JOBS=$jobs)"; rc=1; sec=0; fi
@@ -71,9 +86,19 @@ for f in $suites; do
   else
     echo "FAIL  $f (${sec}s)"; printf '%s\n' "$out" | tail -n "${TEST_TAIL:-20}" | sed 's/^/      /'
     failed="$failed $f"
-    [ "$fail_fast" = 0 ] || break
+    [ "$fail_fast" = 0 ] || { stopped=$((n + 1)); break; }
   fi
 done
+if [ -n "$stopped" ] && [ -n "$xpid" ]; then
+  # --fail-fast: stop the suites still running, then show every later suite that finished and failed (in suite order)
+  done_before=" $(cd "$R" && ls -- *.sec 2>/dev/null | sed 's/\.sec$//' | tr '\n' ' ')"  # a suite the kill ends is no failure
+  kill $(tree "$xpid") 2>/dev/null; wait "$xpid" 2>/dev/null
+  while read -r k f; do
+    [ "$k" -ge "$stopped" ] && case "$done_before" in *" $k "*) true ;; *) false ;; esac && [ "$(cat "$R/$k.rc")" != 0 ] || continue
+    echo "FAIL  $f ($(cat "$R/$k.sec")s)"; tail -n "${TEST_TAIL:-20}" "$R/$k.out" | sed 's/^/      /'
+    failed="$failed $f"; n=$k
+  done <"$R/list"
+fi
 
 [ "$n" -gt 0 ] || { echo "test.sh: no suites found"; exit 1; }
 if [ -z "$failed" ]; then echo "test.sh: $n/$n suites passed"; exit 0; fi
