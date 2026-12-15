@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Changed
+
+- `/aw-coordinate`, `/aw-ui-design` and `/aw-build` are shorter, each under the 12 KB skill cap. Parts only some sessions need moved to files read on demand: `/aw-coordinate` waves (`waves.md`) and rare events (`events.md`: chat errors, usage limits, failed workers, permission prompts, Tandem pushes, a lost session); `/aw-ui-design` the first round's brief, variants, tech check and medium (`first-round.md`), the handover (`handover.md`) and design batches (`batch.md`). The round comment's shape now lives only in `docs/decision-format.md`, which `decide.sh check` enforces. The `gh … is older than …` note names the fallback without `--attach` itself.
+
 ## [2.10.0] - 2026-12-15
 
 ### Added
