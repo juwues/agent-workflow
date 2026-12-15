@@ -20,13 +20,33 @@ case "$2" in
   worker-show) echo "{\"ok\":true,\"result\":{\"dispatch\":{\"id\":\"ctx_aaa111\",\"status\":\"$(cat "$S/dispatch_status")\"}}}" ;;
   worker-release) echo '{"ok":true,"result":{"releaseState":"released"}}' ;;
   worker-list)
-    n=$(cat "$S/active"); printf '{"ok":true,"result":{"workers":[{"dispatchId":"ctx_old","dispatchStatus":"completed"}'
-    for ((i = 0; i < n; i++)); do printf ',{"dispatchId":"ctx_w%s","taskId":"task_w%s","dispatchStatus":"dispatched","projection":{"parent":null}}' "$i" "$i"; done
-    # helpers: started by the first top-level worker (task_w0); one more whose parent Task is not in the list
-    h=0; [ -f "$S/helpers" ] && h=$(cat "$S/helpers")
-    for ((i = 0; i < h; i++)); do printf ',{"dispatchId":"ctx_h%s","taskId":"task_h%s","dispatchStatus":"dispatched","projection":{"parent":{"taskId":"task_w0"}}}' "$i" "$i"; done
-    [ -f "$S/foreign" ] && printf ',{"dispatchId":"ctx_f","taskId":"task_f","dispatchStatus":"dispatched","projection":{"parent":{"taskId":"task_elsewhere"}}}'
-    printf ']}}\n' ;;
+    run=""; cur=""; a=("$@")
+    for ((i = 0; i < ${#a[@]}; i++)); do case "${a[i]}" in --run) run=${a[i+1]} ;; --cursor) cur=${a[i+1]} ;; esac; done
+    [ ! -f "$S/fail_machine" ] || [ -n "$run" ] || { echo "list boom" >&2; exit 1; }
+    own() { # this Run's rows: completed, dispatched top-level, helpers of task_w0, one whose parent is in no list
+      n=$(cat "$S/active"); printf '{"dispatchId":"ctx_old","dispatchStatus":"completed"}'
+      for ((i = 0; i < n; i++)); do printf ',{"dispatchId":"ctx_w%s","taskId":"task_w%s","dispatchStatus":"dispatched","projection":{"parent":null}}' "$i" "$i"; done
+      h=0; [ -f "$S/helpers" ] && h=$(cat "$S/helpers")
+      for ((i = 0; i < h; i++)); do printf ',{"dispatchId":"ctx_h%s","taskId":"task_h%s","dispatchStatus":"dispatched","projection":{"parent":{"taskId":"task_w0"}}}' "$i" "$i"; done
+      [ -f "$S/foreign" ] && printf ',{"dispatchId":"ctx_f","taskId":"task_f","dispatchStatus":"dispatched","projection":{"parent":{"taskId":"task_elsewhere"}}}'
+    }
+    others() { # dispatched top-level workers of another Run, plus a helper of the first one
+      n=0; [ -f "$S/others" ] && n=$(cat "$S/others")
+      for ((i = 0; i < n; i++)); do printf '{"dispatchId":"ctx_o%s","taskId":"task_o%s","runId":"run_y","dispatchStatus":"dispatched","projection":{"parent":null}},' "$i" "$i"; done
+      [ "$n" = 0 ] || printf '{"dispatchId":"ctx_oh","taskId":"task_oh","runId":"run_y","dispatchStatus":"dispatched","projection":{"parent":{"taskId":"task_o0"}}},'
+      printf '{"dispatchId":"ctx_oc","runId":"run_y","dispatchStatus":"completed"}'
+    }
+    more=false; next=null
+    if [ "$run" = run_y ]; then src='{"run":"run_y","source":"flag"}'; rows=$(others)
+    elif [ -n "$run" ]; then src="{\"run\":\"$run\",\"source\":\"flag\"}"; rows=$(own)
+    elif [ -f "$S/bound" ]; then src='{"run":"run_x","source":"bound"}'; rows=$(own)
+    elif [ -f "$S/paged" ] && [ -z "$cur" ]; then src='{"source":"all"}'; rows=$(own); more=true; next='"c2"'
+    elif [ -f "$S/paged" ]; then src='{"source":"all"}'; rows=$(others)
+    else src='{"source":"all"}'; rows="$(own),$(others)"; fi
+    printf '{"ok":true,"result":{"scope":%s,"page":{"hasMore":%s,"nextCursor":%s},"workers":[%s]}}\n' "$src" "$more" "$next" "$rows" ;;
+  run-list)
+    echo "run-list" >>"$S/runlist_calls"
+    echo '{"ok":true,"result":{"runs":[{"id":"run_x"},{"id":"run_y"}],"nextCursor":null}}' ;;
   task-list) if [ -f "$S/tasks" ]; then cat "$S/tasks"; else echo '{"ok":true,"result":{"tasks":[]}}'; fi ;;
   task-create)
     if [ -f "$S/fail_create" ]; then echo "create boom" >&2; exit 1; fi
@@ -37,14 +57,26 @@ case "$2" in
   *) exit 1 ;;
 esac
 EOF2
-chmod +x "$T/bin/gh" "$T/bin/orca"
+# Stub uptime: the 5-minute average from $STUB_STATE/load5 (default 0.50), in the macOS or (uptime_linux) Linux format.
+cat >"$T/bin/uptime" <<'EOF2'
+#!/usr/bin/env bash
+l=0.50; [ -f "$STUB_STATE/load5" ] && l=$(cat "$STUB_STATE/load5")
+if [ -f "$STUB_STATE/uptime_linux" ]; then echo " 17:06:01 up 16 days,  5:24,  6 users,  load average: 1.00, $l, 2.00"
+elif [ -f "$STUB_STATE/uptime_broken" ]; then echo "no load here"
+else echo "17:06  up 16 days,  5:24, 6 users, load averages: 1.00 $l 2.00"; fi
+EOF2
+cat >"$T/bin/getconf" <<'EOF2'
+#!/usr/bin/env bash
+if [ "${1:-}" = _NPROCESSORS_ONLN ]; then cat "$STUB_STATE/ncpu" 2>/dev/null || echo 4; else exec /usr/bin/getconf "$@"; fi
+EOF2
+chmod +x "$T/bin/gh" "$T/bin/orca" "$T/bin/uptime" "$T/bin/getconf"
 export PATH="$T/bin:$PATH" STUB_STATE="$T/state"; mkdir -p "$T/state"
 cd "$T/repo" || exit 1
 echo 'WF_PORTS=39201-39202' >.claude/issue-workflow.sh
 
 fail=0; n=0
 check() { n=$((n + 1)); if eval "$2"; then :; else fail=$((fail + 1)); echo "FAIL [$1]"; fi; }
-reset() { : >"$T/state/calls"; rm -f "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
+reset() { : >"$T/state/calls"; rm -f "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign" "$T/state/others" "$T/state/bound" "$T/state/paged" "$T/state/fail_machine" "$T/state/load5" "$T/state/uptime_linux" "$T/state/uptime_broken" "$T/state/ncpu" "$T/state/runlist_calls"; echo 'WF_PORTS=39201-39202' >"$T/repo/.claude/issue-workflow.sh"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
 NEXT() { bash "$DIR/next.sh" "$@"; }
 q() { NEXT queue --ledger "$T/ledger" "$@" >/dev/null; }
 
@@ -55,7 +87,7 @@ q "#7 lead" lead 7 --tier Standard -- --agent claude --model sonnet --effort hig
 out=$(NEXT settle --dispatch ctx_aaa111 --delivery d1 --port 39201 --ledger "$T/ledger" --run run_x 2>"$T/err"); rc=$?
 calls=$(cat "$T/state/calls")
 check "happy: exit 0" '[ $rc = 0 ]'
-check "happy: order proof, release, slots, create, start (no ack)" '[ "$(printf "%s\n" "$calls" | awk "{print \$2}" | tr "\n" " ")" = "worker-show worker-release worker-list task-list task-create worker-start " ]'
+check "happy: order proof, release, slots, machine budget, duplicate guard, create, start (no ack)" '[ "$(printf "%s\n" "$calls" | awk "{print \$2}" | tr "\n" " ")" = "worker-show worker-release worker-list worker-list task-list task-create worker-start " ]'
 check "happy: release passes dispatch" 'printf "%s" "$calls" | grep -q "^orchestration worker-release --dispatch ctx_aaa111"'
 check "happy: port 39201 released, next task got a port" '! grep -q "^39201 #4" "$T/ledger/ports" && grep -q "#7 lead" "$T/ledger/ports"'
 check "happy: no check call (V3: no ack, no waiter)" '! printf "%s" "$calls" | grep -q "^orchestration check"'
@@ -280,6 +312,131 @@ echo dispatched >"$T/state/dispatch_status"
 out=$(NEXT watch --dispatch ctx_aaa111 --interval 1 --max-secs 20 2>&1); rc=$?; wait
 check "watch: a status change exits 0" '[ $rc = 0 ] && [ "$out" = "changed: ctx_aaa111 failed" ]'
 NEXT watch >/dev/null 2>&1; rc=$?; check "watch without --dispatch exits 64" '[ $rc = 64 ]'
+
+# #228: the machine worker budget. A hold leaves the task queued (exit 0, `held:` line); the Run's own slots are unchanged.
+cfg() { echo "$1" >>"$T/repo/.claude/issue-workflow.sh"; }
+started() { grep -q "worker-start" "$T/state/calls"; }
+# machine cap: workers of another Run count, a helper does not, the starts of this call count
+reset; cfg WF_MACHINE_MAX_WORKERS=6
+echo 2 >"$T/state/active"; echo 4 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "cap: 2 own + 4 of another Run = 6/6 holds, queue kept, exit 0" '[ $rc = 0 ] && ! started && [ -s "$T/ledger/queue" ] && printf "%s" "$out" | grep -q "^held: machine 6/6 workers"'
+check "cap: nothing created for the held task" '! grep -q "task-create" "$T/state/calls"'
+echo 3 >"$T/state/others"
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "cap: helpers of any Run take no slot (2 + 3 top-level + 2 helpers = 5/6 starts)" '[ $rc = 0 ] && started && printf "%s" "$out" | grep -q "^started: #7 lead"'
+reset; cfg WF_MACHINE_MAX_WORKERS=6
+echo 2 >"$T/state/active"; echo 3 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude; q "#8 lead" lead 8 -- --agent claude; q "#9 lead" lead 9 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x --max 9 2>&1)
+check "cap: starts of this call count (5 running, cap 6, 3 queued: one starts, two stay)" '[ "$(grep -c "^orchestration worker-start" "$T/state/calls")" = 1 ] && [ "$(wc -l <"$T/ledger/queue" | tr -d " ")" = 2 ] && printf "%s" "$out" | grep -q "^held: machine 6/6"'
+reset; cfg WF_MACHINE_MAX_WORKERS=0; echo 2 >"$T/state/active"; echo 9 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "cap: WF_MACHINE_MAX_WORKERS=0 turns the cap off" 'started'
+reset; echo 2 >"$T/state/active"; echo 3 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "cap: the default is 6 (5 running starts)" 'started'
+echo 4 >"$T/state/others"; reset_q() { : >"$T/ledger/queue"; : >"$T/state/calls"; }; reset_q
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "cap: the default is 6 (6 running holds)" '! started && printf "%s" "$out" | grep -q "^held: machine 6/6"'
+# the budget is per call: --ignore-budget starts anyway
+out=$(NEXT start --ledger "$T/ledger" --run run_x --ignore-budget 2>&1)
+check "--ignore-budget starts a held task" 'started && printf "%s" "$out" | grep -q "^started: #7 lead"'
+# existing slots still win and are unchanged: own slots full
+reset; echo 3 >"$T/state/active"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "own slots full: the old slots line, not a budget hold" '! started && printf "%s" "$out" | grep -q "^slots: 3/3 busy" && ! printf "%s" "$out" | grep -q "^held:"'
+# a bound coordinator: the unscoped list shows only its own Run, so every Run of run-list is read
+reset; cfg WF_MACHINE_MAX_WORKERS=6; touch "$T/state/bound"
+echo 2 >"$T/state/active"; echo 4 >"$T/state/others"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "bound scope: falls back to run-list, counts the other Run (2 + 4 holds)" '! started && printf "%s" "$out" | grep -q "^held: machine 6/6" && [ -s "$T/state/runlist_calls" ] && grep -q -- "--run run_y" "$T/state/calls"'
+echo 3 >"$T/state/others"
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "bound scope: below the cap starts" 'started'
+# paging: the other Run's workers are on page 2
+reset; cfg WF_MACHINE_MAX_WORKERS=6; touch "$T/state/paged"
+echo 2 >"$T/state/active"; echo 4 >"$T/state/others"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "paging: follows nextCursor (page 2 holds the other Run's workers)" '! started && printf "%s" "$out" | grep -q "^held: machine 6/6" && grep -q -- "--cursor c2" "$T/state/calls"'
+# unreadable listing: a warning, never a hold
+reset; cfg WF_MACHINE_MAX_WORKERS=1; touch "$T/state/fail_machine"; echo 2 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>"$T/err"); rc=$?
+check "unreadable machine listing: starts, one warning on stderr" '[ $rc = 0 ] && started && grep -q "^next.sh: budget: machine worker list unreadable" "$T/err"'
+
+# load: 5-minute average against WF_LOAD_MAX (auto = 1.5 x CPUs)
+reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "load: 9.5 > 8 holds, queue kept" '[ $rc = 0 ] && ! started && [ -s "$T/ledger/queue" ] && printf "%s" "$out" | grep -q "^held: load 9.5 (5-minute average) > 8"'
+echo 7.9 >"$T/state/load5"
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "load: 7.9 <= 8 starts" 'started'
+reset; cfg WF_LOAD_MAX=0; echo 99 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1
+check "load: WF_LOAD_MAX=0 turns the check off" 'started'
+reset; echo 4 >"$T/state/ncpu"; echo 6.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "load: auto = 1.5 x 4 CPUs = 6, so 6.5 holds" '! started && printf "%s" "$out" | grep -q "^held: load 6.5 .* > 6 "'
+echo 5.9 >"$T/state/load5"; NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1
+check "load: auto, 5.9 <= 6 starts" 'started'
+reset; cfg WF_LOAD_MAX=8; touch "$T/state/uptime_linux"; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "load: reads the Linux uptime format" '! started && printf "%s" "$out" | grep -q "^held: load 9.5"'
+reset; cfg WF_LOAD_MAX=8; touch "$T/state/uptime_broken"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>"$T/err")
+check "load: an unreadable uptime warns and does not hold" 'started && grep -q "^next.sh: budget: load unreadable" "$T/err"'
+reset; cfg WF_LOAD_MAX=abc; q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>"$T/err"
+check "load: a non-numeric limit warns and does not hold" 'started && grep -q "WF_LOAD_MAX" "$T/err"'
+for bad in . 1.5.3 1e3; do
+  reset; cfg "WF_LOAD_MAX=$bad"; echo 99 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+  NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>"$T/err"
+  check "load: a malformed limit '$bad' warns and does not hold" 'started && grep -q "WF_LOAD_MAX" "$T/err"'
+done
+reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x --max 9 2>&1)
+check "a start of this call: the held line never says none started" '[ "$(grep -c "^orchestration worker-start" "$T/state/calls")" = 0 ] || ! printf "%s" "$out" | grep -q "none started"'
+reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude; q "#8 lead" lead 8 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x --max 9 2>&1)
+check "one of two starts: held line without none started" 'printf "%s" "$out" | grep -q "^started: #7 lead" && printf "%s" "$out" | grep -q "^held: machine 6/6 workers.*, 1 queued$"'
+mkdir -p "$T/sp ace"; reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(cd "$T" && NEXT start --ledger "sp ace/../ledger" --run run_x 2>&1)
+check "the wait command quotes its paths and makes the ledger absolute" 'printf "%s" "$out" | grep -qF "$T/ledger --run run_x"; eval "set -- $(printf "%s" "$out" | tail -1 | sed -n "s/.*run \`\(.*\)\` as a background.*/\1/p")"; [ "$2" = start ] && [ "$5" = --ledger ] && [ "$6" = "$(cd "$T/ledger" && pwd)" ]'
+reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+echo dispatched >"$T/state/dispatch_status"; : >"$T/state/calls"
+out=$(NEXT settle --dispatch ctx_aaa111 --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "settle: the unsettled proof still wins (exit 2, nothing released)" '[ $rc = 2 ] && ! grep -q "worker-release" "$T/state/calls"'
+echo completed >"$T/state/dispatch_status"
+out=$(NEXT settle --dispatch ctx_aaa111 --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "settle under load: released, not started, held line" '[ $rc = 0 ] && grep -q "worker-release" "$T/state/calls" && ! started && printf "%s" "$out" | grep -q "^held: load"'
+
+# what the coordinator is told: a hold with nothing of this Run running gets no wake from Orca, so the end line says how to wait
+reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "hold, no own worker: the end line names --wait and the ledger" 'printf "%s\n" "$out" | tail -1 | grep -q "^next: .*next.sh start --wait .*--ledger"'
+echo 1 >"$T/state/active"
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "hold, an own worker running: its report wakes the coordinator, the usual end line" 'printf "%s\n" "$out" | tail -1 | grep -q "^next: end your turn; Orca wakes you"'
+
+# --wait: polls while held and nothing of this Run runs
+reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+( sleep 1; echo 1.0 >"$T/state/load5.new"; mv "$T/state/load5.new" "$T/state/load5" ) &
+out=$(NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 20 2>&1); rc=$?; wait
+check "--wait: starts once the load drops" '[ $rc = 0 ] && started && printf "%s" "$out" | grep -q "^started: #7 lead"'
+reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --agent claude
+t0=$SECONDS; out=$(NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 2 2>&1); rc=$?; dt=$((SECONDS - t0))
+check "--wait: out of time ends with the held line, exit 0, task queued" '[ $rc = 0 ] && ! started && [ -s "$T/ledger/queue" ] && [ $dt -ge 2 ] && [ $dt -lt 10 ] && printf "%s" "$out" | grep -q "^held: load"'
+reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 2 >"$T/state/active"; echo 4 >"$T/state/others"; q "#7 lead" lead 7 -- --agent claude
+t0=$SECONDS; NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 30 >/dev/null 2>&1; dt=$((SECONDS - t0))
+check "--wait: does not wait while a worker of this Run runs (its report wakes you)" '[ $dt -lt 5 ]'
+NEXT start --ledger "$T/ledger" --wait abc >/dev/null 2>&1; rc=$?; check "--wait needs whole seconds (64)" '[ $rc = 64 ]'
 
 # empty queue
 reset

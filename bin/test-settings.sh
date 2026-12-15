@@ -22,6 +22,7 @@ eq "default heavy tier" "$(bash "$S" get WF_MODEL_HEAVY)" opus
 check "show lists the heavy tier" 'bash "$S" show | grep -q "^WF_MODEL_HEAVY=opus *(default)$"'
 eq "default digest cap" "$(bash "$S" get WF_DIGEST_CAP)" 2h
 check "show marks defaults" 'bash "$S" show | grep -q "^WF_MAX_WORKERS=3 *(default)$"'
+check "show lists the machine budget (cap 6, load auto)" 'bash "$S" show | grep -q "^WF_MACHINE_MAX_WORKERS=6 *(default)$" && bash "$S" show | grep -q "^WF_LOAD_MAX=auto *(default)$"'
 eq "sprint mode is off by default" "$(bash "$S" get WF_SPRINT)" off
 check "show lists the sprint setting" 'bash "$S" show | grep -q "^WF_SPRINT=off *(default)$"'
 echo 'WF_SPRINT=on' >"$WF_GLOBAL_SETTINGS"

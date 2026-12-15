@@ -15,6 +15,8 @@
 
 # --- Orchestration ---
 # WF_MAX_WORKERS=3            # concurrent workers in a Run
+# WF_MACHINE_MAX_WORKERS=6    # dispatched workers of ALL Runs on this machine; next.sh holds starts at the cap (0 = off)
+# WF_LOAD_MAX=auto            # next.sh holds starts while the 5-minute load average is above this (auto = 1.5 x CPUs, 0 = off)
 # WF_DIGEST_CAP=2h            # the oldest unannounced decision request waits at most this long for the digest
 # WF_NO_WAIT_CI=0             # 1 = merge prep does not wait for pending checks (a failed check still blocks)
 # WF_PHASE_LABELS=on          # off = the skills stop writing phase:design / phase:build; GitHub's issue status carries the phase alone
