@@ -1,6 +1,6 @@
 # Decide and hand over
 
-Read by `/aw-ui-design` (section 9 of its `SKILL.md`) once the user has chosen a variant.
+Read by `/aw-ui-design` at section 9 of its `SKILL.md` once the user has chosen a variant; section 8 points to its flow walk-through paragraph before that.
 
 **Flow walk-through first.** When the change moves, removes or rewrites anything by itself (a rule, a trigger, a sync, a rollover) and no round walked the whole flow yet, the last round does that before the decision (a new round, section 8): the main path, each skip and edge path, absence or night work, what is written to a connection and when, and who or what triggers each change. The user confirms it; only then write `## UX decision` and cut sub-issues. A rule reversed after the build costs a day.
 

@@ -134,7 +134,7 @@ wf_gh_note() { # one line when the installed gh is older than GH_MIN; nothing ot
   v=$(wf_tool_version gh)
   [ -n "$v" ] || return 0
   wf_version_lt "$v" "$GH_MIN" || return 0
-  echo "gh $v is older than $GH_MIN: \`gh issue comment --attach\` (screenshots in design rounds and Look comments) needs $GH_MIN; update gh. Until then post without --attach: a design round commits its PNGs to the proto branch (never merged) and embeds them as ![alt](https://github.com/<owner>/<repo>/blob/<proto branch>/<path>?raw=true) (unverified in a private repo: say so in the comment when they do not render); a Look comment lets its Preview and Path lines carry the view."
+  echo "gh $v is older than $GH_MIN: \`gh issue comment --attach\` (screenshots in design rounds and Look comments) needs $GH_MIN; update gh. Until then post without --attach: a design round commits and pushes its PNGs to the proto branch (never merged) and embeds them as ![alt](https://github.com/<owner>/<repo>/blob/<proto branch>/<path>?raw=true) (unverified in a private repo: say so in the comment when they do not render); a Look comment lets its Preview and Path lines carry the view."
 }
 
 wf_main_root() { # the main checkout (first worktree), wherever the script runs from

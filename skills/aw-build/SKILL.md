@@ -74,7 +74,7 @@ Apply the profile's "design records" rules (pattern extraction, design-doc updat
 ## 7. Ship
 
 1. Conventional commit(s), e.g. `fix(board): ... (#$issue)`, ending with the `Co-Authored-By` line from the session's attribution instructions.
-2. `git fetch` and `git rebase origin/<default>`, then `git push -u origin HEAD` (mind the profile's worktree notes before rebasing). A change to `.github/workflows/` needs a token with the `workflow` scope (`gh auth status`) or the push is refused (no retry): without it, take that file out of the unpushed commits, put its diff against `origin/<default>` in the PR body and say so in the report.
+2. `git fetch` and `git rebase origin/<default>`, then `git push -u origin HEAD` (mind the profile's worktree notes before rebasing). A change to `.github/workflows/` needs a token with the `workflow` scope (`gh auth status`), else the push is refused (no retry): save that file's diff against `origin/<default>` for the PR body, then take the file out of the unpushed commits (`git reset --soft @{u}`, unpushed branch `origin/<default>`; `git restore --staged --worktree -- <file>`; recommit) and say so in the report.
 3. `gh pr create --body-file <file>` with the body the profile's "Pull requests" requires (a summary, ACs as a checklist with evidence, the Pattern-check lines for UI changes, anything left out; screenshots as that section says). Write the body file, attribution line included, in its own call before `gh pr create` (the guard reads the file before a chained append runs). It needs `Closes #$issue` (a partial PR: `Part of #$issue` on its own line) and the attribution line; the guard hook checks them and the project's own lines. Right after it read `gh pr view <pr> --json mergeStateStatus`: a PR opened while the default branch moved can be DIRTY and then gets no CI run at all; merge the default branch in and push (no force-push).
 4. Log the PR link with `~/.claude/agent-workflow/bin/decide.sh log $issue "PR: <url>"`, and set the status In review: `~/.claude/agent-workflow/bin/issue-status.sh phase $issue review`.
 5. **`ux-impact` only: the Look comment.** One comment the user opens after Done to check the result. Body file (it must pass `decide.sh check`), then `gh issue comment $issue --body-file <file> --attach <png>#<alt>…` (no `--attach` when `settings.sh profile` printed a `gh … is older than …` line: that line names the fallback):
@@ -87,4 +87,4 @@ Apply the profile's "design records" rules (pattern extraction, design-doc updat
    - <what to look at, one line each, 2-5 lines>
    ```
    Screenshots are the final ones from section 5 at every profile width, each attached with alt `look · <desktop|mobile> · <state>`. No preview: give `Path:` and the local start command and say so.
-6. Report the PR URL and suggest `/code-review` as the next step. Do not run it unprompted and do not merge.
+6. Report the PR URL and suggest `/code-review` next; never run it unprompted, never merge.
