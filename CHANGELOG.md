@@ -10,6 +10,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 ### Added
 
 - `next.sh` holds worker starts by a machine budget, so several `/aw-coordinate` sessions on one machine no longer pile up their workers and gates. A queued task starts only while the dispatched workers of every Orca Run on the machine are below `WF_MACHINE_MAX_WORKERS` (default `6`; a lead's helpers take no slot) and the 5-minute load average is not above `WF_LOAD_MAX` (default `auto`, 1.5 × CPUs; `0` turns either check off). A held task stays queued and `next.sh` prints `held: <reason>`; with no worker of the Run running, its end line names `next.sh start --wait <secs>` (run in the background) to wait for the budget; `--ignore-budget` skips it for one call. An unreadable worker list or load reading never holds a start (#228).
+- Heavy non-worker jobs take machine-budget slots. A project (or the global settings file, for every repo on the machine) may define `wf_heavy_jobs`, which prints one line per heavy job running now (a native build, a booted simulator, a build daemon); each line counts as one slot of `WF_MACHINE_MAX_WORKERS` beside the workers, and the `held:` line names the jobs. A failing hook, or one running over 10 s, warns and counts nothing. `next.sh budget` shows what a start would see now (workers, heavy jobs, cap, load, verdict) without starting anything (#230).
 
 ## [2.11.0] - 2026-12-15
 

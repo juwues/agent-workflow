@@ -12,6 +12,10 @@ WF_PROTO_PORTS=3111-3119              # prototype previews that stay up until th
 # WF_PROTO_CMD="npm run dev"           # how a preview starts, run in the worktree (sh -c): {port} is replaced by the preview port, PORT is exported too. For a dev server that ignores PORT or lives in a subfolder: "npm --prefix ui run dev -- --port {port} --strictPort"
 # WF_MAX_WORKERS=3                    # concurrent workers in the Run; usually set globally, here only to differ
 # WF_MACHINE_MAX_WORKERS=6            # workers of all Runs on this machine (next.sh holds starts at the cap, 0 = off) and WF_LOAD_MAX=auto (hold while the 5-minute load is above it, auto = 1.5 x CPUs, 0 = off): machine-wide, so set them globally
+# wf_heavy_jobs() { pgrep -x mybuild >/dev/null && echo "mybuild"; return 0; }   # heavy non-worker jobs running now (a native build,
+#   a booted simulator, a build daemon), one line each: next.sh counts each as one slot of WF_MACHINE_MAX_WORKERS. End with
+#   `return 0` (a failing or >10 s hook counts nothing); check it with `next.sh budget`. Machine-wide: the global settings file
+#   serves every repo; a repo's definition replaces it.
 # WF_MODEL_HEAVY=opus                 # any WF_MODEL_* tier (install.sh sets them globally), here only to differ
 WF_RISK_GLOBS=()                      # quoted globs, e.g. ('store/**' 'server/**'): PRs touching them get a separate reviewer; ** = any depth
 WF_IGNORE_GLOBS=(package-lock.json)   # not counted for the diff-size route
