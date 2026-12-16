@@ -58,6 +58,9 @@ eq "skip: the reset-away merged head is not recorded as verified (prep-verified)
 # 2. a rerun (after a WAIT) on the same head and base: merges again, does not verify again
 prep
 eq "skip rerun: verified before, no verify, ready" "$rc:$(has '^verified before by prep'):$(has '^verify-ok'):$(has '^ready:')" "0:1:0:1"
+# #236: a repo prep cannot name (its origin is no GitHub remote) gets the plain merge from any session, as guard.sh lets it through
+out=$(cd "$R/main" && CLAUDE_PROJECT_DIR=$T bash "$DIR/merge-pr.sh" prep 7 2>&1); rc=$?
+eq "ready line, repo unknown, session elsewhere: the plain merge" "$rc:$(has '^ready: gh pr merge 7 --merge$')" "0:1"
 # the pushed head's CI decides: failed = NOT READY, pending = WAIT
 printf '[{"name":"test","bucket":"fail"}]' >"$T/checks"; prep
 eq "skip: a failed check of the pushed head is NOT READY" "$rc:$(has '^CI: failed check(s): test')" "1:1"

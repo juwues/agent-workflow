@@ -20,6 +20,7 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 ### Fixed
 
 - The merge gate also holds when the merging session runs outside the PR's repo (a bot coordinator in its own home folder, a cross-repo `-R` merge). Claude Code loads a project's hooks only in a session started inside it, so the repo's pre-merge hook never fired there. The new `merge-pr.sh gate <pr> -R <owner/repo> [-C <checkout>]` runs that repo's own PreToolUse hooks for Bash on the merge call and records the gated head; `guard.sh` refuses a `gh pr merge` from such a session unless it carries `--match-head-commit <sha>` of a passed gate. Sessions inside the repo merge as before (#233).
+- The merge gate's follow-ups. `merge-pr.sh prep`'s `ready:` line names `merge-pr.sh gate` before the merge when the session runs outside the PR's repo, so following it no longer hits guard.sh's block (inside the repo it is the plain merge, as before). A gate that is stopped or killed ends its running hook (an E2E tier) instead of leaving it behind. `guard.sh` reads PR URLs on a GitHub Enterprise host like github.com ones, so a gated URL merge passes and an ungated one is checked. A failed head read after the hooks reports the `gh` failure, not a moved head (#236).
 
 ## [2.11.0] - 2026-12-15
 

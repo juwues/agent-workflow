@@ -20,7 +20,9 @@ SHA1=1111111111111111111111111111111111111111
 SHA2=2222222222222222222222222222222222222222
 echo OPEN >"$T/state"; echo "$SHA1" >"$T/head"
 fx_gh_stub <<'EOF'
-  "pr view 5 --json state,headRefOid") printf '{"state":"%s","headRefOid":"%s"}\n' "$(cat "$T/state")" "$(cat "$T/head")" ;;
+  "pr view 5 --json"*) [ ! -f "$T/ghdown" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; } # $T/ghdown: GitHub is down
+    j=$(printf '{"state":"%s","headRefOid":"%s"}' "$(cat "$T/state")" "$(cat "$T/head")")
+    a="$*"; case "$a" in *" -q "*) jq -r "${a##* -q }" <<<"$j" ;; *) echo "$j" ;; esac ;; # -q <filter> as gh applies it
   "pr view 6 --json state,headRefOid") echo "no PR 6" >&2; exit 1 ;;
 EOF
 
@@ -44,6 +46,7 @@ case $2 in
   badjson) echo '{not json' ;;
   slow) sleep 30 & echo $! >"$T/child.pid"; wait ;;
   move) echo 2222222222222222222222222222222222222222 >"$T/head" ;;
+  ghdown) touch "$T/ghdown" ;;
 esac
 EOF
 chmod +x "$T/h.sh"
@@ -113,6 +116,34 @@ s=$SECONDS; gate 5 -C "$T/B"; took=$((SECONDS - s))
 eq "timeout blocks, no record" "$rc:$(c 'timed out after 1s'):$(rec)" "1:1:none"
 alive=gone; kill -0 "$(cat "$T/child.pid" 2>/dev/null || echo 999999)" 2>/dev/null && alive=alive
 eq "timeout: the hook's child process is gone, well before its 30 s" "$alive:$([ "$took" -lt 20 ] && echo fast || echo "slow ${took}s")" "gone:fast"
+
+# the gate itself cancelled while a hook runs (#236): the hook's process group goes with it, nothing is recorded.
+# cancel <signal> <pid|group>: gate 5 in a process group of its own (INT not ignored, as a background job would have it),
+# a slow hook with a long timeout; the signal once the hook's child runs. Sets rc, crc (gate gone, hook child gone, record)
+cancel() {
+  local sig=$1 how=$2 g i gone=alive kid=alive
+  reset; rm -f "$T/child.pid"; settings "$T/B/.claude/settings.json" "[{\"matcher\":\"Bash\",\"hooks\":[$(hook a slow 600)]}]"
+  (cd "$T/home" && exec perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV' bash "$DIR/merge-pr.sh" gate 5 -C "$T/B") >"$T/gate.out" 2>&1 &
+  g=$!
+  for i in $(seq 1 50); do [ -s "$T/child.pid" ] && break; sleep 0.2; done
+  if [ "$how" = group ]; then kill -"$sig" -- "-$g"; else kill -"$sig" "$g"; fi
+  [ "$sig" = KILL ] && { wait "$g" 2>/dev/null; rc=$?; } # reaped at once, as Claude Code reaps its own child
+  for i in $(seq 1 25); do kill -0 "$(cat "$T/child.pid")" 2>/dev/null || { kid=gone; break; }; sleep 0.2; done
+  for i in $(seq 1 25); do kill -0 "$g" 2>/dev/null || { gone=gone; break; }; sleep 0.2; done
+  [ "$sig" = KILL ] || { wait "$g" 2>/dev/null; rc=$?; }
+  kill -KILL "$(cat "$T/child.pid")" 2>/dev/null
+  crc="$gone:$kid:$(rec)"
+}
+cancel TERM pid; eq "gate TERM: gate ends non-zero, hook child gone, no record" "$([ "$rc" -ne 0 ] && echo nonzero):$crc" "nonzero:gone:gone:none"
+eq "gate TERM: says it was cancelled" "$(grep -c '^gate CANCELLED #5' "$T/gate.out")" 1
+cancel INT group; eq "gate INT to its group: gate ends non-zero, hook child gone, no record" "$([ "$rc" -ne 0 ] && echo nonzero):$crc" "nonzero:gone:gone:none"
+cancel HUP pid; eq "gate HUP: gate ends non-zero, hook child gone, no record" "$([ "$rc" -ne 0 ] && echo nonzero):$crc" "nonzero:gone:gone:none"
+cancel KILL pid; eq "gate KILL: the supervisor ends the hook group, no record" "$rc:$crc" "137:gone:gone:none"
+
+# gh fails on the head re-read after the hooks (#236): a gh failure, never a moved head; nothing recorded
+reset; settings "$T/B/.claude/settings.json" "[{\"matcher\":\"Bash\",\"hooks\":[$(hook a ghdown)]}]"
+gate 5 -C "$T/B"; rm -f "$T/ghdown"
+eq "re-read fails: gh pr view failed, not moved, no record" "$rc:$(c 'gh pr view 5 failed'):$(c 'moved'):$(rec)" "64:1:0:none"
 
 # unreadable settings: fail closed, the file named
 reset; printf '{"hooks": ' >"$T/B/.claude/settings.json"

@@ -809,16 +809,18 @@ project_check() { # project_check <body file> <target repo>: the session repo's 
 merge_gate() { # merge_gate <target> <value>: a `gh pr merge` from a session outside the PR's repo (#233). Claude Code loads
   # project hooks from the session's project dir only, so the repo's own gate hook does not fire here: the merge needs
   # `merge-pr.sh gate` first, its head pinned with --match-head-commit, and the gate record holding that head
-  local target=$1 v mcwd mpr msha sess t="" n="" rec how
+  local target=$1 v mcwd mpr msha t="" n="" rec how
   [ -n "${CLAUDE_PROJECT_DIR:-}" ] || return 0 # no session (guard run by hand): nothing to compare with
   v=$(printf '%s' "$2" | base64 -d 2>/dev/null) || v='["","",""]'
   mcwd=$(jq -r '.[0]' <<<"$v"); mpr=$(jq -r '.[1]' <<<"$v"); msha=$(jq -r '.[2]' <<<"$v" | tr '[:upper:]' '[:lower:]')
   . "$DIR/lib.sh"
-  sess=$(wf_checkout_slug "$CLAUDE_PROJECT_DIR" 2>/dev/null | tr '[:upper:]' '[:lower:]') || sess=""
-  # the repo gh merges in: a PR URL names its own, else -R / GH_REPO, else the checkout the call runs in
+  # the repo gh merges in: a PR URL names its own (on any host: GitHub Enterprise too, #236), else -R / GH_REPO, else the
+  # checkout the call runs in
   case "$mpr" in
-    *github.com/*/*/pull/*) t=${mpr#*github.com/}; n=${t#*/*/pull/}; n=${n%%[/?#]*}; t=$(slug "${t%%/pull/*}") ;;
+    *github.com/*/*/pull/*) t=${mpr#*github.com/} ;;
+    *://*/*/*/pull/*) t=${mpr#*://}; t=${t#*/} ;;
   esac
+  if [ -n "$t" ]; then n=${t#*/*/pull/}; n=${n%%[/?#]*}; t=$(slug "${t%%/pull/*}"); fi
   if [ -z "$t" ]; then
     case "$target" in
       *'$'* | *'`'*) block "cannot tell which repo this 'gh pr merge' targets (built at run time), so the merge-gate check cannot run. Name it literally: gh pr merge <n> -R <owner/repo> ..." ;;
@@ -829,7 +831,7 @@ merge_gate() { # merge_gate <target> <value>: a `gh pr merge` from a session out
     esac
     n=$mpr
   fi
-  [ -n "$sess" ] && [ "$sess" = "$t" ] && return 0 # a session in the PR's repo: its project gate hook fires on this call
+  wf_session_in_repo "$t" && return 0 # a session in the PR's repo: its project gate hook fires on this call
   how="Run 'merge-pr.sh gate ${n:-<pr>} -R $t [-C <checkout of $t>]' (an awaited background command: it runs $t's own pre-merge hooks), then merge with the line it prints (--match-head-commit <sha>)."
   case "$n" in '' | *[!0-9]*) block "'gh pr merge' of $t from a session outside that repo needs a literal PR number or URL (not a branch or the current one): its project gate hook does not fire here. $how" ;; esac
   case "$msha" in *[!0-9a-f]*) msha="" ;; esac

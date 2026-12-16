@@ -1311,6 +1311,13 @@ expect 0 "gate: GH_REPO exported earlier in the command" "export GH_REPO=acme/to
 expect 2 "gate: GH_REPO exported earlier, no flag" "export GH_REPO=acme/tools; gh pr merge 5" "$T/home"
 expect 0 "gate: a PR URL names repo and number" "gh pr merge https://github.com/acme/tools/pull/5 --match-head-commit $SHA" "$T/home"
 expect 2 "gate: a PR URL, other number" "gh pr merge https://github.com/acme/tools/pull/6 --match-head-commit $SHA" "$T/home"
+# #236: a PR URL on any host (GitHub Enterprise) names its repo and number as a github.com one does: gated passes,
+# anything else blocks, also from a cwd that is no GitHub checkout (it used to pass unchecked there)
+expect 0 "gate: a GHE PR URL, gated head" "gh pr merge https://ghe.example.com/acme/tools/pull/5 --match-head-commit $SHA" "$T/home"
+expect 0 "gate: a GHE PR URL with -R, gated head" "gh pr merge https://ghe.example.com/acme/tools/pull/5 -R acme/tools --match-head-commit $SHA" "$T/home"
+expect 2 "gate: a GHE PR URL, no flag, cwd no GitHub checkout" "gh pr merge https://ghe.example.com/acme/tools/pull/5" "$T/home"
+expect 2 "gate: a GHE PR URL, other sha" "gh pr merge https://ghe.example.com/acme/tools/pull/5 --match-head-commit $SHB" "$T/home"
+expect 2 "gate: a GHE PR URL, no record" "gh pr merge http://ghe.example.com/acme/tools/pull/6 --match-head-commit $SHA" "$T/home"
 expect 2 "gate: inside bash -c" "bash -c 'gh pr merge 5 -R acme/tools'" "$T/home"
 expect 2 "gate: behind a wrapper" "env FOO=1 gh pr merge 5 -R acme/tools" "$T/home"
 expect 2 "gate: a repo built at run time" "gh pr merge 5 -R \"\$REPO\" --match-head-commit $SHA" "$T/home"

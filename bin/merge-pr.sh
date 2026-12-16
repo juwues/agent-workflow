@@ -50,7 +50,10 @@
 #        NOT READY naming that command), pending or a required check not reported yet, or (without
 #        WF_REQUIRED_CHECKS) a workflow run of the head not completed = "WAIT #<pr>: CI pending: <names>" (exit 2, rerun
 #        prep later); a required name no check reports whose space-separated parts are all reported checks (a space-separated list:
-#        the names are comma-separated) = NOT READY (exit 1), naming the comma form. Prints "ready: gh pr merge <pr> --merge".
+#        the names are comma-separated) = NOT READY (exit 1), naming the comma form. Prints "ready: gh pr merge <pr> --merge";
+#        from a session outside the PR's repo (CLAUDE_PROJECT_DIR names another checkout or none; lib.sh
+#        wf_session_in_repo, the test guard.sh applies) "ready: merge-pr.sh gate <pr> -R <owner/repo> -C <checkout> (…),
+#        then merge with the exact line it prints" instead (#236).
 #        These CI checks are one gate that prep polls (#199): every MERGE_PR_CI_POLL_SECS (30) for up to MERGE_PR_CI_WAIT
 #        seconds (1200; 0 = the first WAIT exits at once; WF_NO_WAIT_CI=1: no wait) it runs whole again on the same head,
 #        until it passes (ready), a check fails (NOT READY) or the budget ends (the last WAIT, plus the time waited); a line
@@ -70,6 +73,9 @@
 #        again), its SHA written to the record (lib.sh wf_gate_record: $WF_GATE_DIR, default ~/.claude/merge-gate,
 #        /<owner>/<repo>/<pr>), and it prints "merge: gh pr merge <pr> --merge --match-head-commit <sha> -R <owner/repo>",
 #        the merge call to make. Not open = exit 64. Run it as an awaited background command (a gate hook may run an E2E tier).
+#        The gate stopped by TERM, INT or HUP ends its running hook's process group first ("gate CANCELLED #<pr>", exit
+#        128 + signal, nothing recorded); a gate killed outright (SIGKILL) leaves no hook either: a supervisor around each
+#        hook ends its group once the gate is gone (#236).
 #   merge-pr.sh after <pr> "<summary>"
 #        PR must be merged: print its gate row (WF_CHECKS_TSV), wf_after_merge (none defined: fast-forward the main
 #        checkout to the PR's base itself, "main checkout: updated to <sha> | up to date | not updated: <reason>" (exit 1),
@@ -590,12 +596,24 @@ GATE_HOOKS_JQ='(.hooks.PreToolUse // [])[]
   | select((.matcher // "") as $m | $m == "" or $m == "*" or ("Bash" | test("^(?:" + $m + ")$")))
   | (.hooks // [])[] | select(.type == "command") | {command, timeout: (.timeout // 600)}'
 
+# The hook's supervisor (#236): it leads a process group of its own (so a kill reaches what the hook started, an E2E
+# runner), runs the hook as its child and passes on its exit (128 + signal when one ended it); once its parent, the gate,
+# is gone (a SIGKILL no trap sees, or a trap that could not run), it ends the whole group itself
+GATE_SUPERVISOR='use POSIX ":sys_wait_h"; my $gate = getppid(); setpgrp(0, 0);
+  my $pid = fork; defined $pid or exit 127;
+  if (!$pid) { exec @ARGV or exit 127 }
+  while (1) {
+    if (waitpid($pid, WNOHANG) == $pid) { exit($? & 127 ? 128 + ($? & 127) : $? >> 8) }
+    if (getppid() != $gate) { $SIG{TERM} = "IGNORE"; kill "TERM", -$$; sleep 2; kill "KILL", -$$; exit 137 }
+    select(undef, undef, undef, 0.2);
+  }'
+GATE_HOOK_PID="" GATE_RC=""
 gate_hook() { # gate_hook <command> <timeout s> <input file> <dir> <out> <err>: run one hook in <dir> as Claude Code does,
-  # killed with its children (own process group) after <timeout>; prints `timeout` or the exit code
-  local cmd=$1 to=$2 in=$3 dir=$4 out=$5 err=$6 pid waited=0 tmo=0
-  # perl setpgrp: the hook leads a process group of its own, so a kill reaches what it started (an E2E runner)
-  (cd "$dir" && CLAUDE_PROJECT_DIR=$dir exec perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' bash -c "$cmd") <"$in" >"$out" 2>"$err" &
-  pid=$!
+  # killed with its children (own process group) after <timeout>; sets GATE_RC to `timeout` or the exit code. Called
+  # in the gate's own shell, not in $(…): a command substitution defers the gate's TERM trap until the hook ends (#236)
+  local cmd=$1 to=$2 in=$3 dir=$4 out=$5 err=$6 pid waited=0 tmo=0 rc
+  (cd "$dir" && CLAUDE_PROJECT_DIR=$dir exec perl -e "$GATE_SUPERVISOR" bash -c "$cmd") <"$in" >"$out" 2>"$err" &
+  GATE_HOOK_PID=$!; pid=$GATE_HOOK_PID # the global first, for gate_cancel (a signal before it: the supervisor ends the hook)
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$waited" -ge "$to" ]; then
       tmo=1; kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
@@ -603,8 +621,19 @@ gate_hook() { # gate_hook <command> <timeout s> <input file> <dir> <out> <err>: 
     fi
     sleep 1; waited=$((waited + 1))
   done
-  wait "$pid" 2>/dev/null; local rc=$?
-  if [ "$tmo" = 1 ]; then echo timeout; else echo "$rc"; fi
+  wait "$pid" 2>/dev/null; rc=$?
+  GATE_HOOK_PID=""
+  if [ "$tmo" = 1 ]; then GATE_RC=timeout; else GATE_RC=$rc; fi
+}
+
+gate_cancel() { # gate_cancel <pr> <exit code>: the gate itself was signalled (TERM, INT, HUP) while a hook may run: end the
+  # hook's process group first, so no E2E tier outlives the gate, then exit without a record
+  trap '' TERM INT HUP
+  if [ -n "$GATE_HOOK_PID" ]; then
+    kill -TERM -- "-$GATE_HOOK_PID" 2>/dev/null; sleep 1; kill -KILL -- "-$GATE_HOOK_PID" 2>/dev/null
+  fi
+  echo "gate CANCELLED #$1: the gate was stopped; its running hook was ended, nothing recorded: run gate again"
+  exit "$2"
 }
 
 gate_run() { # gate_run <pr>: the merge gate of a session outside the PR's repo (#233); see `gate` in the header
@@ -619,6 +648,7 @@ gate_run() { # gate_run <pr>: the merge gate of a session outside the PR's repo 
   tmp=$(mktemp -d); hooks="$tmp/hooks"; : >"$hooks"
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
+  trap "gate_cancel '$pr' 143" TERM; trap "gate_cancel '$pr' 130" INT; trap "gate_cancel '$pr' 129" HUP
   for f in settings.json settings.local.json; do
     p="$main/.claude/$f"; [ -f "$p" ] || continue
     jq -c "$GATE_HOOKS_JQ" "$p" >>"$hooks" 2>"$tmp/jqerr" || {
@@ -634,7 +664,7 @@ gate_run() { # gate_run <pr>: the merge gate of a session outside the PR's repo 
     case "$to" in '' | *[!0-9]* | 0) to=600 ;; esac
     k=$((k + 1)); out="$tmp/out.$k"; err="$tmp/err.$k"
     echo "gate: hook $k: $cmd"
-    rc=$(gate_hook "$cmd" "$to" "$in" "$main" "$out" "$err" </dev/null)
+    gate_hook "$cmd" "$to" "$in" "$main" "$out" "$err" </dev/null; rc=$GATE_RC
     cat "$err" >&2; why=""
     # stdout: JSON (it starts with `{`) is the hook's decision, any other text is shown
     if [ "$(tr -d ' \t\r\n' <"$out" | head -c 1)" = "{" ]; then
@@ -656,7 +686,7 @@ gate_run() { # gate_run <pr>: the merge gate of a session outside the PR's repo 
   done <"$hooks"
   [ "$k" -gt 0 ] || echo "gate: no project PreToolUse hook for Bash in $main: nothing to run"
   # the head must still be the one gated: a push while the hooks ran would merge an ungated head
-  now=$(gh pr view "$pr" --json state,headRefOid | jq -r .headRefOid) || die "gh pr view $pr failed"
+  now=$(gh pr view "$pr" --json headRefOid -q .headRefOid) || die "gh pr view $pr failed" # no pipe: no pipefail to rely on
   [ "$now" = "$sha" ] || { echo "gate: head of #$pr moved during the gate ($sha -> $now): run gate again"; exit 1; }
   rec=$(wf_gate_record "$slug" "$pr")
   mkdir -p "$(dirname "$rec")" && printf '%s\n' "$sha" >"$rec.tmp" && mv "$rec.tmp" "$rec" || die "gate: cannot write $rec"
@@ -1112,7 +1142,10 @@ case "$cmd" in
       nap=$((budget - waited)); [ "$nap" -le "$poll" ] || nap=$poll
       sleep "$nap"
     done
-    echo "ready: gh pr merge $pr --merge" ;;
+    # the merge guard.sh accepts from this session (#236): outside the PR's repo its pre-merge hook does not fire, so the
+    # gate step first; a repo prep cannot name (no GitHub remote) is one guard.sh lets through as well
+    if [ -z "$prslug" ] || wf_session_in_repo "$prslug"; then echo "ready: gh pr merge $pr --merge"
+    else echo "ready: merge-pr.sh gate $pr -R $prslug -C $(wf_main_root) (this session is outside $prslug, so its pre-merge hook does not fire on the merge: run the gate as an awaited background command), then merge with the exact line it prints"; fi ;;
   after)
     pr=${1:?usage: after <pr> "<summary>"}; summary=${2:?usage: after <pr> "<summary>"}
     info=$(gh pr view "$pr" --json state,headRefOid,baseRefName) || die "gh pr view $pr failed"
