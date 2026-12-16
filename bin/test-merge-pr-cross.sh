@@ -67,6 +67,17 @@ mp prep 5 -C "$T/Bwt"
 eq "cross-repo -C: B's verify, not A's, ready" "$rc:$(c 'verify-B in Bwt'):$(c verify-A):$(c '^ready: gh pr merge 5')" "0:1:0:1"
 eq "cross-repo -C alone pins gh to that checkout's origin" "$(grep -vc '^GH_REPO=acme/tools ' "$T/gh.log")" 0
 : >"$T/gh.log"
+# #236: the ready line is the one guard.sh accepts from the session that runs prep (CLAUDE_PROJECT_DIR): a session in
+# another repo, or in no checkout, gets the gate step first; a session in the PR's repo, or none, the plain merge
+gateline="^ready: merge-pr.sh gate 5 -R acme/tools -C $T/B .*then merge with the exact line it prints"
+mkdir -p "$T/home"
+for s in "$T/A:gate:a session in another repo" "$T/home:gate:a session in no checkout" "$T/B:plain:a session in the PR's repo" "$T/Bwt:plain:a session in a worktree of the PR's repo"; do
+  sess=${s%%:*}; r=${s#*:}; want=${r%%:*}; what=${r#*:}
+  out=$(cd "$T/A" && CLAUDE_PROJECT_DIR=$sess bash "$DIR/merge-pr.sh" prep 5 -C "$T/Bwt" 2>&1); rc=$?
+  if [ "$want" = gate ]; then eq "ready line, $what: the gate step" "$rc:$(c "$gateline"):$(c '^ready: gh pr merge')" "0:1:0"
+  else eq "ready line, $what: the plain merge" "$rc:$(c '^ready: gh pr merge 5 --merge$'):$(c 'merge-pr.sh gate')" "0:1:0"; fi
+done
+: >"$T/gh.log"
 # a GH_REPO/WF_REPO the caller exported (the coordinator's own repo) does not leak into the -C repo's calls
 out=$(cd "$T/A" && GH_REPO=acme/widgets WF_REPO=acme/widgets bash "$DIR/merge-pr.sh" prep 5 -C "$T/Bwt" 2>&1); rc=$?
 eq "cross-repo -C alone overrides an inherited GH_REPO/WF_REPO" "$rc:$(c '^ready:'):$(grep -vc '^GH_REPO=acme/tools ' "$T/gh.log")" "0:1:0"

@@ -210,6 +210,15 @@ wf_repo_slug() { # owner/repo: $WF_REPO, else the checkout's remotes as gh reads
   gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null
 }
 
+wf_session_in_repo() { # wf_session_in_repo <owner/repo>: 0 when a `gh pr merge` of that repo from this session gets the
+  # repo's own project hooks (#233, #236): no session (CLAUDE_PROJECT_DIR unset: nothing to compare with), or the session's
+  # checkout names that repo (case-insensitive). guard.sh's merge gate and prep's ready line ask this one question
+  local s
+  [ -n "${CLAUDE_PROJECT_DIR:-}" ] || return 0
+  s=$(wf_checkout_slug "$CLAUDE_PROJECT_DIR" 2>/dev/null) || return 1
+  [ "$(printf '%s' "$s" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" ]
+}
+
 wf_gate_record() { # wf_gate_record <owner/repo> <pr>: the merge-gate record of a PR (#233): `merge-pr.sh gate` writes the
   # head SHA it gated there, guard.sh reads it for a `gh pr merge` from a session outside that repo, `after` removes it.
   # Keyed by the lower-case slug (guard.sh knows only the slug, not a checkout); $WF_GATE_DIR, default ~/.claude/merge-gate

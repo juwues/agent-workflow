@@ -20,7 +20,7 @@ T=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 export T PATH="$T/bin:$PATH"
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" WF_PROTO_DIR="$T/proto-serve" WF_ISSUE_LOG_DIR="$T/issue-logs" WF_GATE_DIR="$T/merge-gate" WF_TEST_RUN=1 # WF_TEST_RUN: proto-serve.sh refuses the real registry (#184)
-unset GH_REPO WF_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+unset GH_REPO WF_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR CLAUDE_PROJECT_DIR # CLAUDE_PROJECT_DIR: a suite run from a session must not change what prep and guard.sh print (#236)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_COUNT=4 \
   GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=main \

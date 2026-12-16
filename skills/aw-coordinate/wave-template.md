@@ -19,7 +19,7 @@ Not in this wave, do not start them: <issues of later waves, with the reason>. O
 - Never use `AskUserQuestion` or `PushNotification`. A one-way decision becomes `decide.sh request` on the issue as usual; the issue parks and goes into your final report. An issue parked on a decision counts as settled for this wave; an answer that arrives on the issue while you still run is picked up by your sweep as usual.
 - Design rounds: run the round, park on its decision request, report the proto worktree path, branch and preview URL. Leave no dev server running when you finish.
 - Worker questions you cannot answer safely from the spec, the profile, the docs or `CLAUDE.md`: `ask` the main coordinator, then end your turn.
-- Merge green PRs by default (prep, `gh pr merge`, after), one at a time.
+- Merge green PRs by default (prep, `gh pr merge`, after), one at a time. Merge with what prep's `ready:` line names: a session outside the PR's repo gets `merge-pr.sh gate` first, then the exact merge line the gate prints.
 - New `inbox` issues that you or your workers file: do not start them; list their numbers in the final report. The main coordinator queues them into the next wave.
 - Ledger and retro as the skill says; record the profile's open trial arms in your `coordinator.md`.
 
