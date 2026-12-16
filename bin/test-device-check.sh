@@ -5,6 +5,7 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude settings
 export WF_DEVICE_LOCK="$T/lock/device.lock"         # never the machine's real lock
+unset WF_REPO GH_REPO # merge-pr.sh prep exports the PR repo; the tag must come from the fixture checkout
 mkdir -p "$T/bin" "$T/repo/.claude"; git -C "$T/repo" init -q
 # Stub gh: `pr diff <n> --name-only` prints $T/files (exit 1 when $T/fail exists); logs its args to $T/gh.args
 cat >"$T/bin/gh" <<'EOF2'
