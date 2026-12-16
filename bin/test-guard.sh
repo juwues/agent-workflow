@@ -5,6 +5,8 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude settings
 export WF_PROTO_DIR="$T/proto-serve" # never the real prototype-server registry
+export WF_GATE_DIR="$T/gate" # never the real merge-gate records (#233)
+unset CLAUDE_PROJECT_DIR GH_REPO # the merge-gate check (#233) runs only where a session's project dir is set: the rows below set it
 mkdir -p "$T/.claude"; git -C "$T" init -q
 # a stub gh first on PATH: a quoting slip in a row (a backtick or $( ) the test shell expands) never reaches GitHub (#166)
 mkdir -p "$T/stub-bin"; printf '#!/bin/sh\necho "test-guard.sh: stub gh $*" >&2; exit 97\n' >"$T/stub-bin/gh"; chmod +x "$T/stub-bin/gh"
@@ -1287,6 +1289,57 @@ for f in "$DIR"/../skills/*/SKILL.md; do
   m=$(printf '%s\n' "$fm" | awk '/^ *- matcher:/{m=$3} /bin\/guard.sh/{print m; exit}')
   [ "$m" = "Bash|Monitor" ] || [ "$m" = '"Bash|Monitor"' ] || { fail=$((fail + 1)); echo "FAIL [frontmatter matcher] $f: guard.sh registered for '$m', want Bash|Monitor"; }
 done
+
+# #233: a `gh pr merge` from a session outside the PR's repo (its project gate hook does not fire there) needs
+# `merge-pr.sh gate` first: --match-head-commit <sha> and a gate record of that PR holding that SHA
+SHA=1111111111111111111111111111111111111111; SHB=2222222222222222222222222222222222222222
+mkdir -p "$T/home" "$T/gate/acme/tools"; echo "$SHA" >"$T/gate/acme/tools/5"
+git init -q "$T/tools"; git -C "$T/tools" remote add origin https://github.com/acme/tools.git
+export CLAUDE_PROJECT_DIR="$T/home" # a session started outside every checkout (a bot's home)
+expect 2 "gate: outside session, merge without the gate flag" "gh pr merge 5 -R acme/tools --merge" "$T/home"
+expect 0 "gate: outside session, gated head matches the record" "gh pr merge 5 -R acme/tools --merge --match-head-commit $SHA" "$T/home"
+expect 0 "gate: --match-head-commit=<sha> form" "gh pr merge 5 --repo acme/tools --match-head-commit=$SHA" "$T/home"
+expect 0 "gate: record slug is case-insensitive" "gh pr merge 5 -R Acme/Tools --match-head-commit $SHA" "$T/home"
+expect 2 "gate: sha differs from the record" "gh pr merge 5 -R acme/tools --match-head-commit $SHB" "$T/home"
+expect 2 "gate: no record for that PR" "gh pr merge 6 -R acme/tools --match-head-commit $SHA" "$T/home"
+expect 2 "gate: a short sha" "gh pr merge 5 -R acme/tools --match-head-commit 1111111" "$T/home"
+expect 2 "gate: a branch name instead of the PR number" "gh pr merge feat/5-x -R acme/tools --match-head-commit $SHA" "$T/home"
+expect 2 "gate: no PR argument (the current branch)" "gh pr merge -R acme/tools --match-head-commit $SHA" "$T/home"
+expect 0 "gate: GH_REPO= prefix with the gated head" "GH_REPO=acme/tools gh pr merge 5 --match-head-commit $SHA" "$T/home"
+expect 2 "gate: GH_REPO= prefix without the flag" "GH_REPO=acme/tools gh pr merge 5" "$T/home"
+expect 0 "gate: GH_REPO exported earlier in the command" "export GH_REPO=acme/tools; gh pr merge 5 --match-head-commit $SHA" "$T/home"
+expect 2 "gate: GH_REPO exported earlier, no flag" "export GH_REPO=acme/tools; gh pr merge 5" "$T/home"
+expect 0 "gate: a PR URL names repo and number" "gh pr merge https://github.com/acme/tools/pull/5 --match-head-commit $SHA" "$T/home"
+expect 2 "gate: a PR URL, other number" "gh pr merge https://github.com/acme/tools/pull/6 --match-head-commit $SHA" "$T/home"
+expect 2 "gate: inside bash -c" "bash -c 'gh pr merge 5 -R acme/tools'" "$T/home"
+expect 2 "gate: behind a wrapper" "env FOO=1 gh pr merge 5 -R acme/tools" "$T/home"
+expect 2 "gate: a repo built at run time" "gh pr merge 5 -R \"\$REPO\" --match-head-commit $SHA" "$T/home"
+expect 2 "gate: cd into the repo, then merge (the hook still does not fire)" "cd $T/tools && gh pr merge 5" "$T/home"
+expect 0 "gate: cd into the repo, gated head" "cd $T/tools && gh pr merge 5 --match-head-commit $SHA" "$T/home"
+expect 2 "gate: the chain check still applies" "gh pr merge 5 -R acme/tools --match-head-commit $SHA && echo x" "$T/home"
+expect 0 "gate: a help call" "gh pr merge --help" "$T/home"
+expect 0 "gate: a merge in a commit message only" "git commit -m \"gh pr merge 5 -R acme/tools\"" "$T/home"
+export GH_REPO=acme/tools
+expect 2 "gate: GH_REPO the hook inherited, no flag" "gh pr merge 5" "$T/home"
+unset GH_REPO
+echo garbage >"$T/gate/acme/tools/7"
+expect 2 "gate: an unreadable record counts as none" "gh pr merge 7 -R acme/tools --match-head-commit $SHA" "$T/home"
+# the session is a checkout of the PR's repo: its own project hook fires, nothing is asked
+export CLAUDE_PROJECT_DIR="$T/tools"
+expect 0 "gate: session in the repo, plain merge" "gh pr merge 5" "$T/tools"
+expect 0 "gate: session in the repo, -R it in other case" "gh pr merge 5 -R ACME/tools" "$T/tools"
+mkdir -p "$T/tools/sub"
+expect 0 "gate: session in the repo, cwd in a subdirectory" "gh pr merge 5" "$T/tools/sub"
+expect 2 "gate: session in one repo, merge in another without a record" "gh pr merge 5 -R acme/widgets" "$T/tools"
+# the reverse direction: a session in acme/widgets merging an acme/tools PR, gated
+export CLAUDE_PROJECT_DIR="$T"
+expect 2 "gate: session in another checkout, no flag" "gh pr merge 5 -R acme/tools" "$T"
+expect 0 "gate: session in another checkout, gated head" "gh pr merge 5 -R acme/tools --match-head-commit $SHA" "$T"
+unset CLAUDE_PROJECT_DIR
+expect 0 "gate: no session dir (guard run outside Claude Code): not checked" "gh pr merge 5 -R acme/tools" "$T/home"
+# the block message names the command to run
+out=$(jq -n --arg c "gh pr merge 5 -R acme/tools" --arg d "$T/home" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | (cd "$T/home" && CLAUDE_PROJECT_DIR="$T/home" bash "$DIR/guard.sh") 2>&1); n=$((n + 1))
+case "$out" in *"merge-pr.sh gate 5 -R acme/tools"*"--match-head-commit"*) ;; *) fail=$((fail + 1)); echo "FAIL [gate: block message names the gate command] $out" ;; esac
 
 # mentions only
 expect 0 "commit message mentions pr create" "git commit -m \"gh pr create later\""

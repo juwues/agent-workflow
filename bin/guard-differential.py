@@ -10,7 +10,7 @@ the whole matrix takes seconds.
 
 Usage: python3 -I guard-differential.py <guard.sh>   (GDIFF_SHOW=<n> prints up to n FAIL lines, default 60)
 """
-import base64, concurrent.futures, contextlib, io, os, re, shlex, shutil, subprocess, sys, tempfile
+import base64, concurrent.futures, contextlib, io, json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 GUARD = sys.argv[1]
 src = open(GUARD, encoding="utf-8").read()
@@ -51,7 +51,16 @@ def guard1(cmd):
     g, buf = {"__name__": "guard"}, io.StringIO()
     with contextlib.redirect_stdout(buf):
         exec(CODE, g)
-    return sorted(set(buf.getvalue().splitlines()))
+    return sorted(set(nocwd(f) for f in buf.getvalue().splitlines()))
+
+
+def nocwd(f):  # a pr-merge finding (#233) carries the directory the call runs in, which a wrapper such as env -C moves on
+    # purpose (the body-file probes below check that same directory): compared without it, its repo, PR and head stay
+    k, _, rest = f.partition("\t")
+    if k != "pr-merge": return f
+    b, repo, v = rest.split("\t", 2)
+    w = json.loads(base64.b64decode(v))
+    return "\t".join((k, b, repo, json.dumps(w[1:])))
 
 
 def tables():  # the wrapper and shell names guard.sh knows: run the block once and read its tables

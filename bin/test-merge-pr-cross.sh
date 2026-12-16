@@ -226,8 +226,11 @@ rm -f "$T/headrepo"
 # cross-repo: after: B's main checkout and config, the coordinator's directory kept, B's issue log removed, A's kept
 mkdir -p "$WF_ISSUE_LOG_DIR/acme/tools" "$WF_ISSUE_LOG_DIR/acme/widgets"
 echo x >"$WF_ISSUE_LOG_DIR/acme/tools/50.md"; echo x >"$WF_ISSUE_LOG_DIR/acme/widgets/50.md"
+# #233: B's merge-gate record of PR 5 goes with the merge, A's record of its own PR 5 stays
+mkdir -p "$WF_GATE_DIR/acme/tools" "$WF_GATE_DIR/acme/widgets"; echo abc >"$WF_GATE_DIR/acme/tools/5"; echo abc >"$WF_GATE_DIR/acme/widgets/5"
 : >"$T/gh.log"
 mp after 5 "done" -R acme/tools -C "$T/Bwt"
+eq "#233 cross-repo after: B's gate record removed, A's kept" "$([ -f "$WF_GATE_DIR/acme/tools/5" ] && echo kept || echo gone):$([ -f "$WF_GATE_DIR/acme/widgets/5" ] && echo kept || echo gone)" "gone:kept"
 eq "cross-repo after: B's after-merge in B's main checkout, keeps the caller's directory" "$(c "after-B in B on main keep=$T/A$"):$(c after-A)" "1:0"
 eq "cross-repo after: summary posted to B's issue" "$(grep -c '^GH_REPO=acme/tools issue comment 50' "$T/gh.log")" 1
 eq "cross-repo after: B's coordination log removed, A's kept" "$([ -f "$WF_ISSUE_LOG_DIR/acme/tools/50.md" ] && echo kept || echo gone):$([ -f "$WF_ISSUE_LOG_DIR/acme/widgets/50.md" ] && echo kept || echo gone)" "gone:kept"
