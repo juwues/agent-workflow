@@ -69,22 +69,22 @@ Without `/aw-setup`: copy [reference/project-profile.md](reference/project-profi
 
 ## Settings
 
-Two sourced bash files, read in this order (later wins): built-in defaults, the global `~/.claude/agent-workflow-settings.sh` (template [reference/global-settings.sh](reference/global-settings.sh)), the repo's `.claude/issue-workflow.sh` (template [reference/project-config.sh](reference/project-config.sh)). `bash ~/.claude/agent-workflow/bin/settings.sh show` prints every value with its source. **Coord.** marks a setting only `/aw-coordinate` and its workers read.
+Sourced in this order (later wins): built-in defaults, the global `~/.claude/agent-workflow-settings.sh` (template [reference/global-settings.sh](reference/global-settings.sh)), the repo's `.claude/issue-workflow.sh` (template [reference/project-config.sh](reference/project-config.sh)). `bash ~/.claude/agent-workflow/bin/settings.sh show` prints each value and its source. **Coord.** marks a setting only `/aw-coordinate` and its workers read.
 
 | Setting | Default | Coord. | What it does |
 |---|---|---|---|
 | `WF_MODEL_DEFAULT` | `sonnet` | | normal workers, Design's tech check, the session retro |
 | `WF_MODEL_FAST` | `haiku` | | mechanical subagents (`rg` audits, copy sweeps) |
-| `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, the root-cause subagent of a stuck lead, the deep retro |
-| `WF_MODEL_HEAVY` | `opus` | Coord. | workers for a new feature, a bigger UI change, complex technical work |
+| `WF_MODEL_STRONG` | `opus` | Coord. | coordinators, reviewers, a stuck lead's root-cause subagent, the deep retro |
+| `WF_MODEL_HEAVY` | `opus` | Coord. | new features, bigger UI changes, complex technical work |
 | `WF_MAX_WORKERS` | `3` | Coord. | concurrent workers of one hand-off |
 | `WF_MACHINE_MAX_WORKERS` | `6` | Coord. | workers of all Runs on the machine; starts wait at it (`0` off) |
 | `WF_LOAD_MAX` | `auto` | Coord. | starts wait while the 5-min load is above it (`auto` 1.5 × CPUs) |
 | `WF_PORTS` | `3101-3105` | Coord. | one dev-server and E2E port per worker |
-| `WF_DIGEST_CAP` | `2h` | Coord. | how long the oldest unannounced decision request waits for the digest |
+| `WF_DIGEST_CAP` | `2h` | Coord. | how long the oldest new decision request waits for the digest |
 | `WF_NO_WAIT_CI` | `0` | Coord. | `1`: merge prep does not wait for pending checks |
 | `WF_SPRINT` | `off` | Coord. | `on`: user-testable issues run as a [sprint](reference/sprint.md); a run's "als Sprint" / "ohne Sprint" wins |
-| `WF_RISK_GLOBS`, `WF_IGNORE_GLOBS`, `WF_DIRTY_OK_GLOBS`, `WF_REGEN_GLOBS`, `WF_REVIEW_LINES`, `WF_HOLD_LABELS`, `WF_REQUIRED_CHECKS`, `WF_PREP_SKIP_DISJOINT`, `WF_CHECKS_TSV`, `wf_*` functions | see the template | Coord. | review routing, merge holds, CI gate, verify / build / after-merge steps, regenerating files on a prep conflict |
+| `WF_RISK_GLOBS`, `WF_IGNORE_GLOBS`, `WF_DIRTY_OK_GLOBS`, `WF_REGEN_GLOBS`, `WF_REVIEW_LINES`, `WF_HOLD_LABELS`, `WF_REQUIRED_CHECKS`, `WF_PREP_SKIP_DISJOINT`, `WF_CHECKS_TSV`, `WF_DEVICE_GLOBS`, `WF_DEVICE_SKILL`, `WF_DEVICE_LOCK_TTL`, `wf_*` functions | see the template | Coord. | review routing, merge holds, CI gate, verify, build, after-merge, prep-conflict regeneration, device checks |
 | `WF_PROTO_PORTS` | `3111-3119` | | previews of `/aw-ui-design`; start: `WF_PROTO_CMD` |
 | `WF_COMMENT_CAP` | `1500` | | visible characters per agent issue comment |
 | `WF_ISSUE_LOG_DIR` | `~/.claude/issue-logs` | | per-issue coordination logs |

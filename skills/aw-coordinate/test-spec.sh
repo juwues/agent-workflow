@@ -231,6 +231,36 @@ bash "$DIR/spec.sh" fix 21 --helper --wt /w/t --ledger "$T/ledger" >/dev/null 2>
 check "--helper refuses a fix stage" '[ $rc = 64 ]'
 bash "$DIR/spec.sh" review 21 --helper --ledger "$T/ledger" >/dev/null 2>&1; rc=$?
 check "--helper needs --wt" '[ $rc = 64 ]'
+# #231: the device-check helper a lead starts when device-check.sh due says so
+: >"$T/ledger/ports"
+bash "$DIR/spec.sh" device-check 21 --helper --wt /w/t --pr 5 --ledger "$T/ledger" >/dev/null 2>"$T/err"; rc=$?
+check "device-check: no WF_DEVICE_SKILL: exit 64 naming it, no port reserved" '[ $rc = 64 ] && grep -q "WF_DEVICE_SKILL is empty" "$T/err" && [ ! -s "$T/ledger/ports" ]'
+cp .claude/issue-workflow.sh "$T/cfg.bak"; echo 'WF_DEVICE_SKILL=device-verify' >>.claude/issue-workflow.sh
+dc=$(bash "$DIR/spec.sh" device-check 21 --helper --wt /w/t --pr 5 --ledger "$T/ledger" 2>&1); rc=$?
+check "device-check: exit 0, its own port reserved under its stage" '[ $rc = 0 ] && p=$(printf "%s" "$dc" | sed -n "s/^PORT=//p") && [ -n "$p" ] && grep -q "^$p #21 device-check$" "$T/ledger/ports"'
+for want in "Stage: device-check" "device-check.sh lock 21 --wait 1800" "/device-verify" "device-check.sh unlock 21" "## Device check" "result: pass | fail <k> | blocked (<reason>)" "worker_done body starting \`CHECKED #21 PR #5 fail=<k>\`" "the profile's \"Devices\" section" "your worker_done goes to it" "-f $(cd "$T/ledger" && pwd -P)/21-device-check.md"; do
+  check "device-check brief contains $want" 'printf "%s" "$dc" | grep -qF -- "$want"'
+done
+check "device-check: no unfilled placeholder" '! printf "%s" "$dc" | grep -Eq "\{\{[A-Z_]+\}\}"'
+: >"$T/ledger/ports"
+dp=$(bash "$DIR/spec.sh" device-check 21 --helper --wt /w/t --pr 5 --port 39102 --ledger "$T/ledger" 2>&1)
+check "device-check --port: that port, nothing reserved" 'printf "%s" "$dp" | grep -q "^PORT=39102$" && [ ! -s "$T/ledger/ports" ]'
+dn=$(bash "$DIR/spec.sh" device-check 21 --no-port --helper --wt /w/t --pr 5 --ledger "$T/ledger" 2>&1)
+check "device-check --no-port (before --helper): no port" '! printf "%s" "$dn" | grep -q "^PORT=" && [ ! -s "$T/ledger/ports" ]'
+ds=$(bash "$DIR/spec.sh" device-check 21 --helper --runner subagent --wt /w/t --pr 5 --no-port --ledger "$T/ledger" 2>&1); rc=$?
+check "device-check subagent: final message report, works in the lead's worktree" '[ $rc = 0 ] && printf "%s" "$ds" | grep -qF "final message starting \`CHECKED #21 PR #5" && printf "%s" "$ds" | grep -qF "\`cd /w/t\` first"'
+dr=$(bash "$DIR/spec.sh" device-check 21 --helper --wt /w/t --pr 5 --no-port --repo other/repo --ledger "$T/ledger" 2>&1)
+check "device-check --repo reaches lock and unlock" 'printf "%s" "$dr" | grep -qF "device-check.sh lock 21 --repo other/repo --wait 1800" && printf "%s" "$dr" | grep -qF "device-check.sh unlock 21 --repo other/repo"'
+for bad in "--wt /w/t --pr 5" "--helper --pr 5" "--helper --wt /w/t"; do
+  # shellcheck disable=SC2086
+  bash "$DIR/spec.sh" device-check 21 $bad --no-port --ledger "$T/ledger" >/dev/null 2>&1; rc=$?
+  check "device-check refuses '$bad' (64)" '[ $rc = 64 ]'
+done
+cp "$T/cfg.bak" .claude/issue-workflow.sh
+for r in orca subagent; do
+  ld=$(bash "$DIR/spec.sh" lead 21 --runner $r --branch fix/21-x --no-port --ledger "$T/ledger" 2>&1)
+  check "lead ($r): device check step: due, brief, default model, port release, open row" 'printf "%s" "$ld" | grep -qF "device-check.sh due <pr>\`;" && printf "%s" "$ld" | grep -qF "spec.sh device-check 21 --helper --runner $r --ledger $(cd "$T/ledger" && pwd -P) --pr <pr>" && printf "%s" "$ld" | grep -qF "with model \`sonnet\`" && printf "%s" "$ld" | grep -qF "spec.sh release-port <its port>" && printf "%s" "$ld" | grep -qF -- "- [high] device check: <device> · <check> (<where>) -> open"'
+done
 bash "$DIR/spec.sh" review 21 --port 12ab --ledger "$T/ledger" >/dev/null 2>&1; rc=$?
 check "--port needs a number" '[ $rc = 64 ]'
 

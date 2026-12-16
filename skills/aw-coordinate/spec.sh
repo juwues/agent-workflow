@@ -2,12 +2,15 @@
 # Print a complete task spec for one issue and stage, from task-template.md: for an Orca worker (aw-coordinate
 # section 4) or, with --runner subagent, the brief of a Claude Code subagent (subagent-mode.md).
 #
-#   spec.sh <lead|sprint|harden|design|review|delta-review|fix> <issue> --ledger <run ledger dir>
+#   spec.sh <lead|sprint|harden|design|review|delta-review|device-check|fix> <issue> --ledger <run ledger dir>
 #           [--runner <orca|subagent>: default orca; subagent = a brief for a Claude Code subagent (subagent-mode.md), needs --branch]
 #           [--tier <text>] [--model <alias>: default the settings' WF_MODEL_STRONG for review and delta-review, else WF_MODEL_DEFAULT] [--branch <b>] [--pr <n>] [--wt <path>] [--extra <file>] [--batch <n,m,...>: lead and sprint only, the other issues of a batch] [--no-port] [--interactive]
 #           [--repo <owner/name>: the issue's repo when it is not the run repo (a cross-repo issue); default the run repo]
 #           [--helper: review and delta-review only, needs --wt: the brief of a reviewer helper a lead starts itself (Orca worker or subagent
 #            of the lead, in the lead's worktree, reporting to the lead); reserves no port] [--port <p>: use the lead's port, reserve nothing]
+#           device-check = the device-check helper a lead starts when `device-check.sh due <pr>` says so (#231): needs --helper,
+#           --wt and --pr and the project's WF_DEVICE_SKILL; the default model is WF_MODEL_DEFAULT, and it reserves a port of
+#           its own (`<port> #<n> device-check`: the reviewer helper may hold the lead's) unless --port or --no-port
 #           sprint = a sprint build of <issue> into the integration branch; harden = the hardening run of sprint tracker <issue>,
 #           needs --branch <the integration branch> (reference/sprint.md)
 #   spec.sh release-port <port> --ledger <dir>     drop a reservation when its worker settled, with the ports swapped from it (the dir must exist; says so on stderr when the port was not reserved there)
@@ -28,9 +31,9 @@ BIN="$DIR/../../bin" # the shared scripts (lib.sh, decide.sh, proto-serve.sh)
 die() { echo "spec.sh: $*" >&2; exit 64; }
 
 stage=${1:-}; n=${2:-}
-[ -n "$stage" ] && [ -n "$n" ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+[ -n "$stage" ] && [ -n "$n" ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 shift 2
-tier="Standard - default"; model=""; branch=""; pr=""; wt=""; ledger=""; extra=(); want_port=1; interactive=0; batch=""; runner=orca; helper=0; given_port=""; repo_arg=""
+tier="Standard - default"; model=""; branch=""; pr=""; wt=""; ledger=""; extra=(); want_port=1; interactive=0; batch=""; runner=orca; helper=0; given_port=""; repo_arg=""; no_port=0
 while [ $# -gt 0 ]; do
   case "$1" in --no-port|--interactive|--helper) ;; --*) case "${2-}" in ""|--*) die "$1 needs a value, got '${2-}' (an empty unquoted variable is dropped by zsh)" ;; esac ;; esac
   case "$1" in
@@ -43,7 +46,7 @@ while [ $# -gt 0 ]; do
     --extra) [ -r "$2" ] || die "--extra file not readable: $2 (a spec without its notes would go out silently)"; extra+=("$2"); shift 2 ;;
     --batch) batch=${2:?}; shift 2 ;;
     --runner) runner=${2:?}; shift 2 ;;
-    --no-port) want_port=0; shift ;;
+    --no-port) want_port=0; no_port=1; shift ;;
     --helper) helper=1; want_port=0; shift ;;
     --port) given_port=${2:?}; shift 2 ;;
     --repo) repo_arg=${2:?}; shift 2 ;;
@@ -115,24 +118,28 @@ if [ "$stage" = swap-port ]; then # a reserved port a foreign process took after
   echo "$port $tag swap-of $root" >>"$ledger/ports"
   unlock_ports; echo "$port"; exit 0
 fi
-case "$stage" in lead|sprint|harden|design|review|delta-review|fix) ;; *) die "unknown stage '$stage'" ;; esac
+case "$stage" in lead|sprint|harden|design|review|delta-review|device-check|fix) ;; *) die "unknown stage '$stage'" ;; esac
 [ -z "$batch" ] || case "$stage" in lead|sprint) ;; *) die "--batch is for the lead and sprint stages only" ;; esac
 [ "$stage" != harden ] || [ -n "$branch" ] || die "harden needs --branch <the integration branch> (the profile's \"Sprint\")"
 phrases=$runner
 if [ $helper = 1 ]; then
-  case "$stage" in review|delta-review) ;; *) die "--helper is for review and delta-review only (a lead fixes its own findings)" ;; esac
+  case "$stage" in review|delta-review|device-check) ;; *) die "--helper is for review, delta-review and device-check only (a lead fixes its own findings)" ;; esac
   [ -n "$wt" ] || die "--helper needs --wt <the lead's worktree>"
   case "$runner" in orca) ;; subagent) phrases=helper ;; *) die "unknown runner '$runner' (orca | subagent)" ;; esac
 else
+[ "$stage" != device-check ] || die "device-check is a lead's helper: pass --helper --wt <the lead's worktree> --pr <pr>"
 case "$runner" in orca) ;; subagent) [ -n "$branch" ] || die "--runner subagent needs --branch <branch> (wt.sh init puts it into the subagent's worktree)" ;; *) die "unknown runner '$runner' (orca | subagent)" ;; esac
 fi
 if [ -n "$given_port" ]; then
   case "$given_port" in *[!0-9]*) die "--port needs a number, got '$given_port'" ;; esac
   want_port=0
 fi
+[ "$stage" != device-check ] || [ -n "$pr" ] || die "device-check needs --pr <pr>"
+[ "$stage" != device-check ] || [ $no_port = 1 ] || [ -n "$given_port" ] || want_port=1 # its own port: the reviewer helper may run on the lead's
 grep -q "<!-- stage:$stage -->" "$DIR/task-template.md" || die "no template block for $stage"
 
 wf_load
+[ "$stage" != device-check ] || [ -n "$WF_DEVICE_SKILL" ] || die "device-check: WF_DEVICE_SKILL is empty (the project names no device skill; .claude/issue-workflow.sh)"
 if [ -z "$model" ]; then case $stage in review|delta-review) model=$WF_MODEL_STRONG ;; *) model=$WF_MODEL_DEFAULT ;; esac; fi
 port=$given_port
 if [ "$want_port" = 1 ]; then
@@ -176,7 +183,7 @@ else
 fi
 
 TITLE=$title N=$n STAGE=$stage TIER=$tier MODEL=$model BRANCH=$branch PR=${pr:-"(see issue)"} WT=${wt:-"(this worktree)"} \
-PROTO_PORT=${proto:-none} MODEL_STRONG=$WF_MODEL_STRONG MODEL_FAST=$WF_MODEL_FAST PORT=${port:-"(none: no dev server for this stage)"} LEDGER=$ledger BINDIR="~/.claude/agent-workflow/bin" DECIDE="$decide" \
+PROTO_PORT=${proto:-none} MODEL_STRONG=$WF_MODEL_STRONG MODEL_DEFAULT=$WF_MODEL_DEFAULT DEVICE_SKILL=$WF_DEVICE_SKILL MODEL_FAST=$WF_MODEL_FAST PORT=${port:-"(none: no dev server for this stage)"} LEDGER=$ledger BINDIR="~/.claude/agent-workflow/bin" DECIDE="$decide" \
 REPOARG=$repoarg QUESTIONS=$questions STAGEKEY=$stage RUNNER=$runner PHRASES=$phrases SKILLDIR="~/.claude/skills/aw-coordinate" python3 -I -c '
 import os, re, sys
 t = open(sys.argv[1], encoding="utf-8").read()
