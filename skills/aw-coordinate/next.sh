@@ -34,7 +34,14 @@
 #     machine listing or load reading is a warning on stderr, never a hold.
 #   --wait <secs> (start, settle): while held and no worker of this Run is running, poll every NEXT_POLL seconds (default 30)
 #     for that long; starts when the budget frees, else ends with the `held:` line. Run it in the background (foreground limit 2 min).
+#   Heavy jobs (#230): a project (or the global settings file, for every repo of the machine) may define `wf_heavy_jobs`, which
+#     prints one line per heavy non-worker job running now (a native build, a booted simulator, a build daemon); each non-blank
+#     line takes one slot of WF_MACHINE_MAX_WORKERS beside the workers, and the held line names them. It runs once per call (and
+#     at each --wait poll), only while the cap is on and the worker list is readable; a non-zero exit or a run over
+#     NEXT_HEAVY_SECS (default 10) warns on stderr and counts 0. End it with `return 0` (a last `pgrep ... && echo` fails).
 #   --ignore-budget (start, settle): skip the machine budget for this call.
+#   next.sh budget: read-only, what a start would see now: workers, heavy jobs, cap, load and `budget: free | held: <reason>`
+#     (check a project's wf_heavy_jobs with it); no --ledger, touches nothing.
 #
 # Step 5 starts queued tasks while a slot is free (dispatched top-level workers in the Run < --max, default WF_MAX_WORKERS;
 # a worker's own helpers take no slot)
@@ -77,7 +84,7 @@ orca_o() { # orca_o <stage> <orchestration args...>: stdout in $TMP/out; fail th
 run_flag() { [ -n "$run" ] && echo "--run $run"; return 0; }
 
 cmd=${1:-}
-[ -n "$cmd" ] || { sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+[ -n "$cmd" ] || { sed -n '2,59p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 shift
 
 if [ "$cmd" = queue ]; then
@@ -152,7 +159,7 @@ if [ "$cmd" = watch ]; then
   done
 fi
 
-case "$cmd" in settle|start) ;; *) die "unknown command '$cmd'" ;; esac
+case "$cmd" in settle|start|budget) ;; *) die "unknown command '$cmd'" ;; esac
 ledger=""; dispatch=""; port=""; max=""; force=0; DUP=""; wait=""; ignore=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -169,11 +176,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$wait" in *[!0-9]*) die "--wait takes whole seconds" ;; esac
-[ -n "$ledger" ] || die "--ledger <run ledger dir> is required"
-[ "$cmd" = start ] || [ -n "$dispatch" ] || die "settle: --dispatch <id> is required"
+[ "$cmd" = budget ] || [ -n "$ledger" ] || die "--ledger <run ledger dir> is required"
+[ "$cmd" != settle ] || [ -n "$dispatch" ] || die "settle: --dispatch <id> is required"
 # settle never creates the ledger: a relative or wrong --ledger would free the port in a stray dir and report success (#146)
 [ "$cmd" != settle ] || [ -d "$ledger" ] || die "settle: ledger dir $ledger does not exist (pass the run's absolute ledger path)"
-mkdir -p "$ledger"; touch "$ledger/queue"
+[ "$cmd" = budget ] || { mkdir -p "$ledger"; touch "$ledger/queue"; }
 wf_load
 max=${max:-${WF_MAX_WORKERS:-3}}
 
@@ -260,6 +267,37 @@ load_limit() { # the numeric limit of WF_LOAD_MAX ("" = off or unusable; a warni
   esac
 }
 
+kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; return 0; }
+HEAVY_READ=0; HEAVY=0; HEAVY_NAMES=""; HEAVY_STATE=""
+heavy_jobs() { # sets HEAVY, HEAVY_NAMES and HEAVY_STATE (declared | none declared | unreadable) from the project's wf_heavy_jobs (#230):
+  # one non-blank line per heavy job running now (a build, a booted simulator); a failing or hung hook warns and counts 0
+  local secs=${NEXT_HEAVY_SECS:-10} pid i=0 rc=0 k
+  HEAVY=0; HEAVY_NAMES=""; HEAVY_STATE="none declared"
+  wf_has wf_heavy_jobs || return 0
+  case "$secs" in "" | *[!0-9]*) secs=10 ;; esac
+  (set +u; wf_heavy_jobs) >"$TMP/heavy.out" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $i -ge $((10#$secs * 10)) ]; then
+      kill_tree "$pid"; wait "$pid" 2>/dev/null
+      HEAVY_STATE="unreadable (timed out after $secs s)"
+      echo "next.sh: budget: wf_heavy_jobs timed out after $secs s, heavy jobs not counted" >&2; return 0
+    fi
+    sleep 0.1; i=$((i + 1))
+  done
+  wait "$pid" || rc=$?
+  if [ $rc != 0 ]; then
+    HEAVY_STATE="unreadable (exit $rc)"
+    echo "next.sh: budget: wf_heavy_jobs failed (exit $rc), heavy jobs not counted" >&2; return 0
+  fi
+  sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$TMP/heavy.out" | grep -v '^$' >"$TMP/heavy.lines"
+  HEAVY=$(wc -l <"$TMP/heavy.lines" | tr -d ' ')
+  HEAVY_NAMES=$(head -3 "$TMP/heavy.lines" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')
+  [ "$HEAVY" -le 3 ] || HEAVY_NAMES="$HEAVY_NAMES, +$((HEAVY - 3))"
+  HEAVY_STATE=declared
+}
+jobs_word() { if [ "$1" = 1 ]; then echo "heavy job"; else echo "heavy jobs"; fi; }
+
 MACH_READ=0; MACH=""
 budget_hold() { # budget_hold <starts launched in this call>: sets HOLD to the reason a task may not start now ("" = go)
   local launched=$1 cap lim l
@@ -271,8 +309,14 @@ budget_hold() { # budget_hold <starts launched in this call>: sets HOLD to the r
     if [ "$MACH_READ" = 0 ]; then
       MACH_READ=1; machine_count || echo "next.sh: budget: machine worker list unreadable, the cap is not applied" >&2
     fi
-    if [ -n "$MACH" ] && [ $((MACH + launched)) -ge "$((10#$cap))" ]; then
-      HOLD="machine $((MACH + launched))/$((10#$cap)) workers over all Runs (WF_MACHINE_MAX_WORKERS)"; return 0
+    if [ -n "$MACH" ]; then # heavy jobs count only beside a readable worker count: the cap needs both
+      [ "$HEAVY_READ" = 1 ] || { HEAVY_READ=1; heavy_jobs; }
+      if [ $((MACH + launched + HEAVY)) -ge "$((10#$cap))" ]; then
+        if [ "$HEAVY" -gt 0 ]; then
+          HOLD="machine $((MACH + launched)) workers + $HEAVY $(jobs_word "$HEAVY") ($HEAVY_NAMES) = $((MACH + launched + HEAVY))/$((10#$cap)) over all Runs (WF_MACHINE_MAX_WORKERS)"
+        else HOLD="machine $((MACH + launched))/$((10#$cap)) workers over all Runs (WF_MACHINE_MAX_WORKERS)"; fi
+        return 0
+      fi
     fi
   fi
   lim=$(load_limit)
@@ -335,7 +379,7 @@ fill() {
     if [ -n "$HOLD" ]; then
       # nothing of this Run running: no worker report will wake the coordinator, so wait here when asked (--wait)
       if [ -n "$wait" ] && [ $((base + launched)) -eq 0 ] && [ $((SECONDS - t0)) -lt "$((10#$wait))" ]; then
-        sleep "${NEXT_POLL:-30}"; MACH_READ=0; continue
+        sleep "${NEXT_POLL:-30}"; MACH_READ=0; HEAVY_READ=0; continue
       fi
       finish_starts; echo "held: $HOLD, $(wc -l <"$ledger/queue" | tr -d ' ') queued$([ "$launched" -gt 0 ] || echo ", none started")"
       [ $((base + launched)) -ne 0 ] || NOWAKE=$(printf '%q ' "$DIR/next.sh" start --wait 1800 --ledger "$(cd "$ledger" && pwd)" ${run:+--run "$run"})
@@ -380,6 +424,22 @@ fill() {
   echo "queue: empty, nothing more to start"
 }
 
+if [ "$cmd" = budget ]; then # read-only: what a start would see now; touches no queue, ledger or Task
+  ignore=0; cap=${WF_MACHINE_MAX_WORKERS:-0}
+  case "$cap" in "" | *[!0-9]*) cap=0 ;; esac
+  MACH_READ=1; machine_count 2>/dev/null || MACH=""
+  echo "workers: ${MACH:-unreadable}$([ -z "$MACH" ] || echo " (all Runs)")"
+  HEAVY_READ=1; heavy_jobs
+  case "$HEAVY_STATE" in declared) echo "heavy: $HEAVY${HEAVY_NAMES:+ ($HEAVY_NAMES)}" ;; *) echo "heavy: $HEAVY_STATE" ;; esac
+  if [ "$((10#$cap))" = 0 ]; then echo "cap: off"
+  elif [ -z "$MACH" ]; then echo "cap: not applied (worker list unreadable)"
+  else echo "cap: $((MACH + HEAVY))/$((10#$cap))"; fi
+  lim=$(load_limit 2>/dev/null); l=$(load5)
+  if [ -z "$lim" ]; then echo "load: off"; else echo "load: ${l:-unreadable} / $lim"; fi
+  budget_hold 0 2>/dev/null
+  if [ -n "$HOLD" ]; then echo "budget: held: $HOLD"; else echo "budget: free"; fi
+  exit 0
+fi
 [ "$cmd" = settle ] && settle
 fill
 endturn

@@ -76,7 +76,7 @@ echo 'WF_PORTS=39201-39202' >.claude/issue-workflow.sh
 
 fail=0; n=0
 check() { n=$((n + 1)); if eval "$2"; then :; else fail=$((fail + 1)); echo "FAIL [$1]"; fi; }
-reset() { : >"$T/state/calls"; rm -f "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign" "$T/state/others" "$T/state/bound" "$T/state/paged" "$T/state/fail_machine" "$T/state/load5" "$T/state/uptime_linux" "$T/state/uptime_broken" "$T/state/ncpu" "$T/state/runlist_calls"; echo 'WF_PORTS=39201-39202' >"$T/repo/.claude/issue-workflow.sh"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
+reset() { : >"$T/state/calls"; rm -f "$T/state/heavy" "$T/state/heavy_runs" "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign" "$T/state/others" "$T/state/bound" "$T/state/paged" "$T/state/fail_machine" "$T/state/load5" "$T/state/uptime_linux" "$T/state/uptime_broken" "$T/state/ncpu" "$T/state/runlist_calls"; echo 'WF_PORTS=39201-39202' >"$T/repo/.claude/issue-workflow.sh"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
 NEXT() { bash "$DIR/next.sh" "$@"; }
 q() { NEXT queue --ledger "$T/ledger" "$@" >/dev/null; }
 
@@ -437,6 +437,76 @@ reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 2 >"$T/state/active"; echo 4 >"$T/stat
 t0=$SECONDS; NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 30 >/dev/null 2>&1; dt=$((SECONDS - t0))
 check "--wait: does not wait while a worker of this Run runs (its report wakes you)" '[ $dt -lt 5 ]'
 NEXT start --ledger "$T/ledger" --wait abc >/dev/null 2>&1; rc=$?; check "--wait needs whole seconds (64)" '[ $rc = 64 ]'
+
+# #230: heavy non-worker jobs (wf_heavy_jobs) take machine slots; the hook prints one line per job and logs each run to heavy_runs
+hook() { cfg 'wf_heavy_jobs() { echo x >>"$STUB_STATE/heavy_runs"; cat "$STUB_STATE/heavy"; }'; }
+hruns() { [ -f "$T/state/heavy_runs" ] && wc -l <"$T/state/heavy_runs" | tr -d ' ' || echo 0; }
+hreset() { reset; rm -f "$T/state/heavy" "$T/state/heavy_runs"; }
+hreset; hook; printf 'build\nsim\n' >"$T/state/heavy"; echo 2 >"$T/state/active"; echo 2 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1); rc=$?
+check "heavy: 4 workers + 2 heavy jobs = 6/6 holds and names them" '[ $rc = 0 ] && ! started && printf "%s" "$out" | grep -qF "held: machine 4 workers + 2 heavy jobs (build, sim) = 6/6 over all Runs (WF_MACHINE_MAX_WORKERS)"'
+printf 'build\n' >"$T/state/heavy"; : >"$T/state/calls"
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "heavy: 4 workers + 1 heavy job = 5/6 starts" 'started'
+hreset; hook; printf '  build  \n\n   \nsim\n' >"$T/state/heavy"; echo 2 >"$T/state/active"; echo 2 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "heavy: blank lines do not count, names are trimmed" '! started && printf "%s" "$out" | grep -qF "+ 2 heavy jobs (build, sim) = 6/6"'
+hreset; hook; printf 'a\nb\nc\nd\ne\n' >"$T/state/heavy"; echo 1 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "heavy: more than 3 jobs: 3 names and +k" '! started && printf "%s" "$out" | grep -qF "machine 1 workers + 5 heavy jobs (a, b, c, +2) = 6/6"'
+hreset; hook; printf 'build\n' >"$T/state/heavy"; echo 1 >"$T/state/active"; echo 4 >"$T/state/others"
+q "#7 lead" lead 7 -- --agent claude
+out=$(NEXT start --ledger "$T/ledger" --run run_x 2>&1)
+check "heavy: one job reads 'heavy job'" 'printf "%s" "$out" | grep -qF "machine 5 workers + 1 heavy job (build) = 6/6"'
+hreset; hook; printf 'build\n' >"$T/state/heavy"; echo 1 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude; q "#8 lead" lead 8 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>&1
+check "heavy: the hook runs once per call (two starts)" '[ "$(hruns)" = 1 ] && [ "$(grep -c "^orchestration worker-start" "$T/state/calls")" = 2 ]'
+hreset; hook; cfg WF_MACHINE_MAX_WORKERS=0; printf 'a\nb\nc\nd\ne\nf\n' >"$T/state/heavy"; q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1
+check "heavy: cap off: the hook is not run, starts" 'started && [ "$(hruns)" = 0 ]'
+hreset; hook; printf 'a\nb\nc\nd\ne\nf\n' >"$T/state/heavy"; q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x --ignore-budget >/dev/null 2>&1
+check "heavy: --ignore-budget: the hook is not run, starts" 'started && [ "$(hruns)" = 0 ]'
+hreset; hook; touch "$T/state/fail_machine"; printf 'a\nb\nc\nd\ne\nf\n' >"$T/state/heavy"; q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1
+check "heavy: unreadable worker list: heavy jobs are not counted alone, the hook is not run" 'started && [ "$(hruns)" = 0 ]'
+hreset; cfg 'wf_heavy_jobs() { echo build; echo "hook note" >&2; return 3; }'; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>"$T/err"; rc=$?
+check "heavy: a failing hook warns, counts 0, passes its stderr through" '[ $rc = 0 ] && started && grep -q "^next.sh: budget: wf_heavy_jobs failed (exit 3), heavy jobs not counted" "$T/err" && grep -q "^hook note" "$T/err"'
+hreset; cfg 'wf_heavy_jobs() { echo build; sleep 30; }'; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+t0=$SECONDS; NEXT_HEAVY_SECS=1 NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>"$T/err"; rc=$?; dt=$((SECONDS - t0))
+check "heavy: a hung hook is killed after NEXT_HEAVY_SECS, warns, counts 0" '[ $rc = 0 ] && started && [ $dt -lt 6 ] && grep -q "^next.sh: budget: wf_heavy_jobs timed out after 1 s" "$T/err"'
+hreset; cfg 'wf_heavy_jobs() { sleep 2; touch "$STUB_STATE/survived"; }'; q "#7 lead" lead 7 -- --agent claude
+NEXT_HEAVY_SECS=1 NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1; sleep 2
+check "heavy: a killed hook does not run on" '[ ! -e "$T/state/survived" ]'
+hreset; cfg 'wf_heavy_jobs() { echo "$UNSET_VAR_230"; }'; echo 5 >"$T/state/active"
+q "#7 lead" lead 7 -- --agent claude
+NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>"$T/err"
+check "heavy: an unset variable in the hook is no error (blank line, 0 jobs)" 'started && ! grep -q "wf_heavy_jobs" "$T/err"'
+hreset; hook; printf 'build\nsim\n' >"$T/state/heavy"; echo 4 >"$T/state/others"; q "#7 lead" lead 7 -- --agent claude
+( sleep 1; : >"$T/state/heavy" ) &
+out=$(NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 20 2>&1); rc=$?; wait
+check "heavy: --wait reads the hook again and starts once the job ended" '[ $rc = 0 ] && started && [ "$(hruns)" -ge 2 ]'
+# next.sh budget: read-only
+hreset; hook; printf 'build\nsim\n' >"$T/state/heavy"; echo 2 >"$T/state/active"; echo 2 >"$T/state/others"; cfg WF_LOAD_MAX=8; echo 3.5 >"$T/state/load5"
+rm -rf "$T/ledger"; out=$(NEXT budget 2>&1); rc=$?
+check "budget: prints workers, heavy, cap, load and the verdict" '[ $rc = 0 ] && [ "$(printf "%s\n" "$out" | grep -c "")" = 5 ] && printf "%s\n" "$out" | grep -qx "workers: 4 (all Runs)" && printf "%s\n" "$out" | grep -qx "heavy: 2 (build, sim)" && printf "%s\n" "$out" | grep -qx "cap: 6/6" && printf "%s\n" "$out" | grep -qx "load: 3.5 / 8" && printf "%s\n" "$out" | grep -qx "budget: held: machine 4 workers + 2 heavy jobs (build, sim) = 6/6 over all Runs (WF_MACHINE_MAX_WORKERS)"' 
+check "budget: touches no queue, ledger or Task" '! grep -qE "task-create|worker-start|task-list" "$T/state/calls" && [ ! -e "$T/ledger" ]'
+: >"$T/state/heavy"
+out=$(NEXT budget 2>&1)
+check "budget: free below the cap, 0 heavy jobs" 'printf "%s\n" "$out" | grep -qx "heavy: 0" && printf "%s\n" "$out" | grep -qx "budget: free"'
+hreset; echo 1 >"$T/state/active"; cfg WF_MACHINE_MAX_WORKERS=0; cfg WF_LOAD_MAX=0
+out=$(NEXT budget 2>&1); rc=$?
+check "budget: no hook, cap and load off" '[ $rc = 0 ] && printf "%s\n" "$out" | grep -qx "heavy: none declared" && printf "%s\n" "$out" | grep -qx "cap: off" && printf "%s\n" "$out" | grep -qx "load: off" && printf "%s\n" "$out" | grep -qx "budget: free"'
+hreset; cfg 'wf_heavy_jobs() { return 3; }'; touch "$T/state/fail_machine"
+out=$(NEXT budget 2>/dev/null)
+check "budget: a failing hook and an unreadable list are named" 'printf "%s\n" "$out" | grep -qx "heavy: unreadable (exit 3)" && printf "%s\n" "$out" | grep -qx "workers: unreadable" && printf "%s\n" "$out" | grep -qx "cap: not applied (worker list unreadable)"'
 
 # empty queue
 reset

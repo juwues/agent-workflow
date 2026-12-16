@@ -145,6 +145,12 @@
 - test build: <one command that builds origin/<integration branch> in a worktree of its own and installs the test app; how long it takes>
 - hardening checklist: <the project's steps beyond its full Verification, e.g. a migration or backward-compatible read for a changed persisted shape>
 
+## Devices
+
+<!-- Optional: only a project with WF_DEVICE_GLOBS (the device-check helper, .claude/issue-workflow.sh). -->
+- matrix: <the device classes a device check covers, e.g. one phone and one tablet simulator, one emulator>
+- may touch: <the simulators, devices and apps the helper may use, e.g. only a dev build>; never: <the user's own apps and data>
+
 ## Orchestration
 
 - runner: <Orca, subagents or other>; max workers come from `WF_MAX_WORKERS` (settings): note here only why this repo differs
