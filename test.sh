@@ -35,6 +35,8 @@ R=$(mktemp -d) || exit 1; trap 'rm -rf "$R"' EXIT
 # every suite inherits a temp WF_PROTO_DIR (a suite's own export still wins) and WF_TEST_RUN, which makes proto-serve.sh
 # refuse the real registry when a suite unsets WF_PROTO_DIR (#184).
 export WF_PROTO_DIR="$R/proto-serve" WF_TEST_RUN=1
+# merge-pr.sh prep exports the PR repo (WF_REPO, GH_REPO) into this run: no suite may read it, so none has to unset it.
+unset WF_REPO GH_REPO
 suites=""
 for f in bin/test-*.sh skills/*/test-*.sh .claude/test-*.sh; do
   [ -f "$f" ] && suites="$suites $f"
