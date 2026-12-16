@@ -18,6 +18,12 @@
 #        changes. Refuses (exit 1, nothing written) when the PR is not open or has no `## Review`, #<n> is not open or is
 #        an issue the PR closes, #<m> has no `decision-resolved D<k>` marker, no or several lines match, or the body
 #        changed since it was read; reads the body back after the write. A rerun on a line already deferred so: exit 0 (refused while another matching line is still open).
+#   merge-pr.sh section <pr> <heading> <file>
+#        write one `## <heading>` section of the PR body (<file>: the whole section, its first line `## <heading>`) without
+#        touching the rest: replaces the block from that line-leading heading (outside code fences) to the next `## ` heading or the
+#        trailing `🤖 Generated with` line; none yet: inserted before `## Review` (for any other heading), else before the
+#        attribution line, else appended. Reads the body fresh, refuses (nothing written, exit 1) when it changed before the
+#        write, and reads it back; a section helper never rewrites a body from an earlier read (two helpers once raced).
 #   merge-pr.sh prep <pr>
 #        refuse on a hold label, an open needs-decision, a sprint member (label `sprint`, a row of an open tracker's table that is not `dropped`) whose tracker the PR does not close (`PR closes sprint member #n but not its tracker #t`; a failed lookup refuses),
 #        no `Closes #<n>` (opt-out: `No-issue: <reason>` or `Part of #<n>`; the rule is lib.sh wf_pr_links_issue, guard.sh uses it too), a
@@ -732,6 +738,54 @@ if [ -n "$repo_opt" ] || [ -n "$dir_opt" ]; then
   # name a repo for either: unset, gh resolves it there
   if slug=$(repo_slug "$target"); then export GH_REPO=$slug WF_REPO=$slug; else unset GH_REPO WF_REPO; fi
 fi
+section_write() { # section_write <pr> <heading> <file>: replace or insert one `## <heading>` block of the PR body
+  local pr=${1:-} head=${2:-} f=${3:-} st b1 out info
+  refuse() { echo "merge-pr.sh section: $*" >&2; exit 1; }
+  case "$pr" in '' | *[!0-9]*) die "section <pr> <heading> <file>: the PR number, no '#'" ;; esac
+  [ -n "$head" ] && [ -f "$f" ] || die "section <pr> <heading> <file>"
+  [ "$(head -1 "$f" | tr -d '\r')" = "## $head" ] || die "section: the first line of $f must be '## $head'"
+  b1=$(mktemp); out=$(mktemp)
+  # shellcheck disable=SC2064
+  trap "rm -f '$b1' '$b1.2' '$b1.3' '$out'" EXIT
+  info=$(gh pr view "$pr" --json state,body) || refuse "cannot read PR #$pr (nothing written)"
+  st=$(jq -r .state <<<"$info") || refuse "PR #$pr: unreadable answer from gh"
+  [ "$st" = OPEN ] || refuse "PR #$pr is not open ($st)"
+  jq -j .body <<<"$info" >"$b1"
+  [ -s "$b1" ] || refuse "PR #$pr has an empty body: write the whole body first (nothing written)"
+  awk -v head="## $head" -v secfile="$f" '
+    function trim(x) { sub(/\r$/, "", x); sub(/[[:space:]]+$/, "", x); return x }
+    BEGIN { while ((getline l < secfile) > 0) sec[++ns] = l; while (ns > 0 && trim(sec[ns]) == "") ns-- }
+    { raw[NR] = $0; t = trim($0)
+      if ($0 ~ /^(```|~~~)/) fence = !fence
+      if (!fence) {
+        if (t == head) { if (!s) s = NR }
+        else if (s && !e && ($0 ~ /^## / || index($0, "🤖 Generated with") == 1)) e = NR
+        if (t == "## Review" && !rv) rv = NR
+        if (index($0, "🤖 Generated with") == 1) att = NR
+      } }
+    END {
+      if (s && !e) e = NR + 1
+      if (s) { at = s; resume = e } else { at = (rv ? rv : (att ? att : NR + 1)); resume = at }
+      for (i = 1; i < at; i++) out(raw[i])
+      if (!s && at > 1 && trim(raw[at - 1]) != "") out("")
+      for (i = 1; i <= ns; i++) out(sec[i])
+      if (resume <= NR) out("")
+      for (i = resume; i <= NR; i++) out(raw[i])
+    }
+    function out(l) { print l }' "$b1" >"$out" || refuse "could not build the new body (nothing written)"
+  # GitHub stores the body raw: a body without a trailing newline stays without one
+  if [ -z "$(tail -c 1 "$b1")" ]; then :; else printf '%s' "$(cat "$out")" >"$out.t" && mv "$out.t" "$out"; fi
+  for k in 'Closes #' 'No-issue:' 'Part of #' '🤖 Generated with'; do
+    [ "$(grep -c "^$k" "$b1")" = "$(grep -c "^$k" "$out")" ] || refuse "the new body would change the '$k' line count: nothing written"
+  done
+  gh pr view "$pr" --json state,body | jq -j .body >"$b1.2" || refuse "cannot re-read PR #$pr (nothing written)"
+  cmp -s "$b1" "$b1.2" || refuse "the body of PR #$pr changed while section ran: nothing written, run it again"
+  gh pr edit "$pr" --body-file "$out" >/dev/null || refuse "gh pr edit $pr failed"
+  gh pr view "$pr" --json state,body | jq -j .body >"$b1.3" || refuse "cannot read back PR #$pr after the edit: check its body"
+  cmp -s "$out" "$b1.3" || refuse "the body read back from PR #$pr differs from the one written: check '## $head' (edit history on GitHub)"
+  echo "section '## $head' written on PR #$pr"
+}
+
 inarg() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$CALLER_PWD/$1" ;; esac; } # a file argument: the caller's
 
 cmd=${1:-}; shift || true
@@ -754,6 +808,7 @@ case "$cmd" in
     want=""; [ "${2:-}" = --route ] && want=${3:-}
     review_check "$f" "$want" ;;
   defer) defer_line "$@" ;;
+  section) section_write "${1:-}" "${2:-}" "$(inarg "${3:-}")" ;;
   gate) gate_run "$@" ;;
   prep)
     pr=${1:?usage: prep <pr>}

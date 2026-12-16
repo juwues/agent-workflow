@@ -7,6 +7,14 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Added
+
+- `merge-pr.sh section <pr> <heading> <file>` writes one `## <heading>` block of a PR body (replace, or insert before `## Review` / the attribution line) and nothing else. It reads the body fresh, refuses when the body changed before the write and reads it back, so the review, delta-review and device-check helpers no longer overwrite each other's section when they run in parallel. Their task-template stages call it instead of describing a whole-body edit.
+
+### Changed
+
+- `decide.sh note <n>` takes a file path as well as text (the marker is added unless the file starts with one); a path used to be posted as literal text.
+
 ## [2.12.0] - 2026-12-16
 
 ### Added
