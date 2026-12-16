@@ -210,6 +210,12 @@ wf_repo_slug() { # owner/repo: $WF_REPO, else the checkout's remotes as gh reads
   gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null
 }
 
+wf_gate_record() { # wf_gate_record <owner/repo> <pr>: the merge-gate record of a PR (#233): `merge-pr.sh gate` writes the
+  # head SHA it gated there, guard.sh reads it for a `gh pr merge` from a session outside that repo, `after` removes it.
+  # Keyed by the lower-case slug (guard.sh knows only the slug, not a checkout); $WF_GATE_DIR, default ~/.claude/merge-gate
+  printf '%s/%s/%s\n' "${WF_GATE_DIR:-$HOME/.claude/merge-gate}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "$2"
+}
+
 wf_has() { declare -F "$1" >/dev/null; }
 
 # The PR-body link to an issue: one rule for guard.sh (gh pr create / edit), merge-pr.sh prep and plan.sh, so the checks

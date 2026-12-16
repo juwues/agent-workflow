@@ -21,6 +21,12 @@
 #      pattern matches the command text: a forked copy of the shell (macOS: a background job or pipeline stage; Linux procps:
 #      the shell itself) carries that text, so the wait may never end (#200). A pattern built at run time, one Python re cannot
 #      compile, `pgrep` without -f and a for loop pass; -x needs the pattern to match the whole text, -i ignores case.
+#   7. A `gh pr merge` from a session outside the PR's repo (#233): Claude Code loads project hooks from the session's project
+#      dir (CLAUDE_PROJECT_DIR) only, so the repo's own pre-merge gate hook does not fire there. The repo is a PR URL's, else
+#      -R/--repo, a GH_REPO prefix, one set earlier in the command or the hook's own, else the checkout the call runs in
+#      (cwd plus a literal cd); when it is not the session's checkout (lib.sh wf_checkout_slug), the merge needs a literal PR
+#      number or URL, `--match-head-commit <40-hex sha>` and the record `merge-pr.sh gate` wrote for that PR holding that
+#      SHA (lib.sh wf_gate_record). A repo built at run time or an unknown cwd blocks; no CLAUDE_PROJECT_DIR: not checked.
 # One lexing path for every check: prep() (one quote-aware scan: `#` comments, heredoc bodies and line continuations
 # dropped, `$'..'` and `"$(..)"` normalised, `<<` in `$((..))` is a shift) feeds shlex; newlines separate commands. So text
 # quoted in a comment or heredoc body is never read as a command (#37), and an apostrophe there cannot unbalance the
@@ -74,7 +80,7 @@ printf '%s' "$cmd" | tr '\n' ' ' | grep -Eq 'gh +.*(pr|issue) +.*(create|new|edi
 # Parse with shlex: one TSV line per finding: kind \t body-kind (file|inline|none) \t target repo (`-`: none given)
 # \t value (inline: base64). The value comes last: `read` merges empty tab fields.
 findings=$(CMD="$cmd" "${GUARD_PYTHON:-python3}" -I -c '
-import os, re, shlex, base64
+import os, re, shlex, base64, json
 cmd = os.environ["CMD"]
 SEP_CHARS = set(";&|()\n")
 OPS = re.compile(r"&&|\|\||;;&|;;|;&|\|&|&|;|\||\(|\)|\n")
@@ -567,6 +573,28 @@ def target(s, env):  # the repo a gh call names: -R / --repo, else a GH_REPO= pr
     for t in env:
         if t.startswith("GH_REPO="): return t.split("=", 1)[1] or "-"
     return "-"
+MERGE_VALS = ("-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email")
+def merge_args(a):  # (PR argument, --match-head-commit value) of a gh pr merge call; "" when it gives none (#233)
+    i, words, pr, sha = 1, 0, "", ""
+    while i < len(a):
+        t = a[i]
+        if t == "--":
+            if not pr and i + 1 < len(a): pr = a[i + 1]
+            break
+        if t.startswith("--match-head-commit="): sha = t.split("=", 1)[1]
+        elif t == "--match-head-commit": sha = a[i + 1] if i + 1 < len(a) else ""; i += 1
+        elif t in MERGE_VALS: i += 1
+        elif t.startswith("-"): pass
+        elif words < 2: words += 1  # the words pr and merge
+        elif not pr: pr = t
+        i += 1
+    return pr, sha
+def merge_target(a, call, env):  # the repo a gh pr merge names: -R / --repo / a GH_REPO= prefix, else a GH_REPO set earlier in
+    # the command (None there: built at run time), else the one the hook inherited; "-": none, gh reads the checkout
+    t = target(a, call.pre)
+    if t != "-": return t
+    if "GH_REPO" in env: return "$" if env["GH_REPO"] is None else (env["GH_REPO"] or "-")
+    return os.environ.get("GH_REPO") or "-"
 VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 def expand(w, env):  # a word as the shell expands it, for $NAME, ${NAME} and a leading ~ only; None: built at run time (#88)
@@ -677,7 +705,11 @@ def findings(segs, seps, env=None, cwd="", depth=0, loop=False):
         g = gh_cmd(a) if exe == "gh" else ()
         if g and gh_help(s, g): continue  # a help call runs nothing (#71)
         bd = lambda: resolve(body(a), env, here)
-        if g == ("pr", "create"):
+        if g == ("pr", "merge"):  # the merge-gate check (#233): where it runs, which repo and PR, the gated head
+            pr, sha = merge_args(a)
+            v = json.dumps([here or "", pr, sha])
+            yield "pr-merge\tnone\t%s\t%s" % (merge_target(a, call, env), base64.b64encode(v.encode()).decode())
+        elif g == ("pr", "create"):
             k, v = bd(); yield "pr-create\t%s\t%s\t%s" % (k, target(a, call.pre), v)
         elif g == ("issue", "comment"):
             yield "issue-comment\t%s\t-\t%s" % bd()
@@ -774,6 +806,39 @@ project_check() { # project_check <body file> <target repo>: the session repo's 
   fi
 }
 
+merge_gate() { # merge_gate <target> <value>: a `gh pr merge` from a session outside the PR's repo (#233). Claude Code loads
+  # project hooks from the session's project dir only, so the repo's own gate hook does not fire here: the merge needs
+  # `merge-pr.sh gate` first, its head pinned with --match-head-commit, and the gate record holding that head
+  local target=$1 v mcwd mpr msha sess t="" n="" rec how
+  [ -n "${CLAUDE_PROJECT_DIR:-}" ] || return 0 # no session (guard run by hand): nothing to compare with
+  v=$(printf '%s' "$2" | base64 -d 2>/dev/null) || v='["","",""]'
+  mcwd=$(jq -r '.[0]' <<<"$v"); mpr=$(jq -r '.[1]' <<<"$v"); msha=$(jq -r '.[2]' <<<"$v" | tr '[:upper:]' '[:lower:]')
+  . "$DIR/lib.sh"
+  sess=$(wf_checkout_slug "$CLAUDE_PROJECT_DIR" 2>/dev/null | tr '[:upper:]' '[:lower:]') || sess=""
+  # the repo gh merges in: a PR URL names its own, else -R / GH_REPO, else the checkout the call runs in
+  case "$mpr" in
+    *github.com/*/*/pull/*) t=${mpr#*github.com/}; n=${t#*/*/pull/}; n=${n%%[/?#]*}; t=$(slug "${t%%/pull/*}") ;;
+  esac
+  if [ -z "$t" ]; then
+    case "$target" in
+      *'$'* | *'`'*) block "cannot tell which repo this 'gh pr merge' targets (built at run time), so the merge-gate check cannot run. Name it literally: gh pr merge <n> -R <owner/repo> ..." ;;
+      -) [ -n "$mcwd" ] || block "cannot tell where this 'gh pr merge' runs (a cd the guard cannot follow), so the merge-gate check cannot run. Run it from a literal directory, or with -R <owner/repo>."
+         t=$(wf_checkout_slug "$mcwd" 2>/dev/null) || return 0 # not a GitHub checkout: gh finds no PR to merge there
+         t=$(slug "$t") ;;
+      *) t=$(slug "$target") ;;
+    esac
+    n=$mpr
+  fi
+  [ -n "$sess" ] && [ "$sess" = "$t" ] && return 0 # a session in the PR's repo: its project gate hook fires on this call
+  how="Run 'merge-pr.sh gate ${n:-<pr>} -R $t [-C <checkout of $t>]' (an awaited background command: it runs $t's own pre-merge hooks), then merge with the line it prints (--match-head-commit <sha>)."
+  case "$n" in '' | *[!0-9]*) block "'gh pr merge' of $t from a session outside that repo needs a literal PR number or URL (not a branch or the current one): its project gate hook does not fire here. $how" ;; esac
+  case "$msha" in *[!0-9a-f]*) msha="" ;; esac
+  [ ${#msha} = 40 ] || block "gh pr merge of $t #$n from a session outside that repo: its project gate hook does not fire here, and the call names no gated head (--match-head-commit <40-hex sha>). $how"
+  rec=$(wf_gate_record "$t" "$n")
+  [ -f "$rec" ] && [ "$(cat "$rec" 2>/dev/null)" = "$msha" ] ||
+    block "gh pr merge of $t #$n from a session outside that repo: no passed merge gate for head $msha (record $rec). $how"
+}
+
 while IFS=$'\t' read -r kind bkind repo value; do
   # A body file the guard cannot locate would skip every check below (an empty $S/body.md once wiped a spec, #88): fail closed.
   [ "$bkind" = unresolved ] && block "cannot tell which file '$value' names (in --body-file or --body \"\$(cat …)\") (a variable or substitution built at run time, or a relative path after a cd it cannot follow), so the body checks would be skipped. Use a literal path, or set the variable in the same command (S=/dir; gh … --body-file \$S/body.md)."
@@ -795,6 +860,7 @@ while IFS=$'\t' read -r kind bkind repo value; do
       block "'pgrep -f $pat' sits in a while/until loop, and its pattern matches this command's own text: a forked copy of the shell (a background job or pipeline stage on macOS, the shell itself on Linux) carries that text, so pgrep can find that copy instead of the process you wait for, and the loop never ends. Wait on a log line, a file or a port (lsof -ti :PORT) instead, or give pgrep a pattern that skips itself: pgrep -f '[n]ode server'." ;;
     trailing-amp)
       block "no trailing '&' on 'orca orchestration ask': a detached call is lost. Run it in the foreground; it returns at once from a Dispatch." ;;
+    pr-merge) merge_gate "$repo" "$value" ;;
     merge-chain)
       block "'gh pr merge' must be its own call, after you have read the 'merge-pr.sh prep' output: no '&&', ';', '||', '|' or newline chain with another command (e.g. 'merge-pr.sh after'). Run the merge alone, read its result, then run 'merge-pr.sh after' as a second call." ;;
     pr-create)

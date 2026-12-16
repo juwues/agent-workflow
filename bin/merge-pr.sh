@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Merge-queue steps for the aw-coordinate coordinator (and the lead's review routing).
 # `gh pr merge` is NOT in here: it stays the coordinator's own call between prep and after, so the project's
-# pre-merge gate hook (PreToolUse on that command) still fires.
+# pre-merge gate hook (PreToolUse on that command) still fires: in a session started inside the PR's repo only, since
+# Claude Code loads project hooks from the session's project dir. A session outside it runs `gate` first (#233).
 #
 #   merge-pr.sh route <pr> | --files <file> [--lines <n>]
 #        "lead: <reason>" or "reviewer: <reason>". reviewer when a changed file matches WF_RISK_GLOBS or the
@@ -57,11 +58,23 @@
 #        once ("moved"), and the head is read again after its checks: ready only when it is still the same. Prep can thus
 #        outlive a 10 min foreground call: run it as an awaited background command.
 #        Warns when the cwd is inside the PR's worktree (cleanup after the merge removes it).
+#   merge-pr.sh gate <pr>
+#        the merge gate of a session outside the PR's repo (#233; guard.sh refuses its `gh pr merge` without it): runs the
+#        PreToolUse hooks for Bash of the repo's main checkout (.claude/settings.json, then settings.local.json; matcher
+#        absent, empty, `*` or an anchored regex matching Bash; `type: command` only; never a PR worktree's copy) one by one,
+#        as Claude Code would in a session there: `bash -c <command>` in the main checkout, CLAUDE_PROJECT_DIR set to it,
+#        stdin a PreToolUse input for `gh pr merge <pr> --merge`. The first hook that exits non-zero (2 or any other), runs
+#        past its `timeout` (600 s when absent; killed with its process group), or prints JSON with decision block,
+#        continue false or permissionDecision deny/ask = "gate BLOCKED #<pr>: <hook>: <reason>" (exit 1, nothing recorded);
+#        an unreadable settings file blocks too. All pass (or none matches): the head is read again (moved = exit 1, run gate
+#        again), its SHA written to the record (lib.sh wf_gate_record: $WF_GATE_DIR, default ~/.claude/merge-gate,
+#        /<owner>/<repo>/<pr>), and it prints "merge: gh pr merge <pr> --merge --match-head-commit <sha> -R <owner/repo>",
+#        the merge call to make. Not open = exit 64. Run it as an awaited background command (a gate hook may run an E2E tier).
 #   merge-pr.sh after <pr> "<summary>"
 #        PR must be merged: print its gate row (WF_CHECKS_TSV), wf_after_merge (none defined: fast-forward the main
 #        checkout to the PR's base itself, "main checkout: updated to <sha> | up to date | not updated: <reason>" (exit 1),
 #        #134), wf_deploy_check, and post the
-#        summary on the closed issue via decide.sh note, then delete its coordination log, then sweep.sh --pr <pr>:
+#        summary on the closed issue via decide.sh note, then delete its coordination log and its gate record, then sweep.sh --pr <pr>:
 #        remove the PR's worktree and branches (and every other finished one). A failing sweep never fails `after`.
 #        The hooks run with WF_KEEP_CWD = the caller's directory; WARN when it is gone afterwards.
 #   merge-pr.sh sweep [--dry-run]
@@ -570,6 +583,87 @@ main_ff() { # main_ff <base>: the main checkout (cwd) to <remote>/<base>, fast-f
   echo "main checkout: updated to $(git rev-parse --short HEAD)"
 }
 
+# The project's PreToolUse hooks for Bash in a checkout's settings (settings.json, then settings.local.json), one JSON line
+# {command, timeout} each, matched as Claude Code matches a tool name: matcher absent, empty or `*` = every tool, else an
+# anchored regex (`Bash|Monitor`, `Bash`). Only `type: command` hooks run; Claude Code's default timeout is 600 s.
+GATE_HOOKS_JQ='(.hooks.PreToolUse // [])[]
+  | select((.matcher // "") as $m | $m == "" or $m == "*" or ("Bash" | test("^(?:" + $m + ")$")))
+  | (.hooks // [])[] | select(.type == "command") | {command, timeout: (.timeout // 600)}'
+
+gate_hook() { # gate_hook <command> <timeout s> <input file> <dir> <out> <err>: run one hook in <dir> as Claude Code does,
+  # killed with its children (own process group) after <timeout>; prints `timeout` or the exit code
+  local cmd=$1 to=$2 in=$3 dir=$4 out=$5 err=$6 pid waited=0 tmo=0
+  # perl setpgrp: the hook leads a process group of its own, so a kill reaches what it started (an E2E runner)
+  (cd "$dir" && CLAUDE_PROJECT_DIR=$dir exec perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' bash -c "$cmd") <"$in" >"$out" 2>"$err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$to" ]; then
+      tmo=1; kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+      sleep 2; kill -KILL -- "-$pid" 2>/dev/null; break
+    fi
+    sleep 1; waited=$((waited + 1))
+  done
+  wait "$pid" 2>/dev/null; local rc=$?
+  if [ "$tmo" = 1 ]; then echo timeout; else echo "$rc"; fi
+}
+
+gate_run() { # gate_run <pr>: the merge gate of a session outside the PR's repo (#233); see `gate` in the header
+  local pr=${1:-} info sha now slug main hooks f p k=0 line cmd to in out err rc why tmp rec
+  case "$pr" in '' | *[!0-9]*) die "gate <pr>: a PR number" ;; esac
+  info=$(gh pr view "$pr" --json state,headRefOid) || die "gh pr view $pr failed"
+  [ "$(jq -r .state <<<"$info")" = OPEN ] || die "PR #$pr is not open ($(jq -r .state <<<"$info"))"
+  sha=$(jq -r .headRefOid <<<"$info")
+  main=$(wf_main_root); [ -n "$main" ] || die "gate: not in a git checkout: run it with -R <owner/repo> -C <checkout>"
+  slug=${GH_REPO:-}; [ -n "$slug" ] || slug=$(repo_slug "$main") || die "gate: cannot tell the GitHub repo of $main"
+  # the main checkout's hooks, as a session in it loads them: never a PR worktree's copy, which the PR itself can change
+  tmp=$(mktemp -d); hooks="$tmp/hooks"; : >"$hooks"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" EXIT
+  for f in settings.json settings.local.json; do
+    p="$main/.claude/$f"; [ -f "$p" ] || continue
+    jq -c "$GATE_HOOKS_JQ" "$p" >>"$hooks" 2>"$tmp/jqerr" || {
+      echo "gate BLOCKED #$pr: cannot read the PreToolUse hooks of $p ($(head -1 "$tmp/jqerr")): fix the file, then run gate again"; exit 1; }
+  done
+  in="$tmp/input.json"
+  jq -nc --arg c "gh pr merge $pr --merge" --arg d "$main" --arg p "$pr" \
+    '{session_id: "merge-pr-gate", transcript_path: "", cwd: $d, permission_mode: "default", hook_event_name: "PreToolUse",
+      tool_name: "Bash", tool_input: {command: $c, description: ("Merge PR #" + $p)}}' >"$in"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    cmd=$(jq -r .command <<<"$line"); to=$(jq -r '.timeout | floor' <<<"$line" 2>/dev/null) || to=600
+    case "$to" in '' | *[!0-9]* | 0) to=600 ;; esac
+    k=$((k + 1)); out="$tmp/out.$k"; err="$tmp/err.$k"
+    echo "gate: hook $k: $cmd"
+    rc=$(gate_hook "$cmd" "$to" "$in" "$main" "$out" "$err" </dev/null)
+    cat "$err" >&2; why=""
+    # stdout: JSON (it starts with `{`) is the hook's decision, any other text is shown
+    if [ "$(tr -d ' \t\r\n' <"$out" | head -c 1)" = "{" ]; then
+      if ! why=$(jq -sr '[.[] | select(.decision == "block" or .continue == false or
+            ((.hookSpecificOutput.permissionDecision // "") | . == "deny" or . == "ask"))
+          | (.reason // .hookSpecificOutput.permissionDecisionReason // .stopReason // "blocked")] | first // empty' "$out" 2>/dev/null); then
+        why="unreadable JSON on stdout: $(head -c 200 "$out" | tr '\n' ' ')"
+      fi
+    else
+      cat "$out"
+    fi
+    case "$rc" in
+      timeout) why="timed out after ${to}s" ;;
+      0) ;;
+      2) why="$(tail -3 "$err" | tr '\n' ' ' | sed 's/ $//')"; why=${why:-exit 2} ;;
+      *) why="exited $rc${why:+; $why}: $(tail -3 "$err" | tr '\n' ' ' | sed 's/ $//')" ;;
+    esac
+    [ -z "$why" ] || { echo "gate BLOCKED #$pr: $cmd: $why"; exit 1; }
+  done <"$hooks"
+  [ "$k" -gt 0 ] || echo "gate: no project PreToolUse hook for Bash in $main: nothing to run"
+  # the head must still be the one gated: a push while the hooks ran would merge an ungated head
+  now=$(gh pr view "$pr" --json state,headRefOid | jq -r .headRefOid) || die "gh pr view $pr failed"
+  [ "$now" = "$sha" ] || { echo "gate: head of #$pr moved during the gate ($sha -> $now): run gate again"; exit 1; }
+  rec=$(wf_gate_record "$slug" "$pr")
+  mkdir -p "$(dirname "$rec")" && printf '%s\n' "$sha" >"$rec.tmp" && mv "$rec.tmp" "$rec" || die "gate: cannot write $rec"
+  echo "gate passed #$pr at $sha ($k hooks)"
+  echo "merge: gh pr merge $pr --merge --match-head-commit $sha -R $slug"
+}
+
 # -R/--repo and -C, anywhere on the line (cross-repo PRs); every other word stays in order
 repo_opt=""; dir_opt=""; args=()
 while [ $# -gt 0 ]; do
@@ -630,6 +724,7 @@ case "$cmd" in
     want=""; [ "${2:-}" = --route ] && want=${3:-}
     review_check "$f" "$want" ;;
   defer) defer_line "$@" ;;
+  gate) gate_run "$@" ;;
   prep)
     pr=${1:?usage: prep <pr>}
     info=$(gh pr view "$pr" --json state,headRefName,baseRefName,labels,body) || die "gh pr view $pr failed"
@@ -1023,6 +1118,8 @@ case "$cmd" in
     info=$(gh pr view "$pr" --json state,headRefOid,baseRefName) || die "gh pr view $pr failed"
     [ "$(jq -r .state <<<"$info")" = MERGED ] || die "PR #$pr is not merged"
     sha=$(jq -r .headRefOid <<<"$info"); base=$(jq -r '.baseRefName // empty' <<<"$info")
+    # the merge-gate record (#233) ends with the merge; a missing one is fine
+    if gslug=${GH_REPO:-$(repo_slug . 2>/dev/null)} && [ -n "$gslug" ]; then rm -f "$(wf_gate_record "$gslug" "$pr")"; fi
     if [ -n "$WF_CHECKS_TSV" ] && [ -f "$WF_CHECKS_TSV" ]; then
       row=$(grep -F "$sha" "$WF_CHECKS_TSV" | tail -1)
       echo "gate: ${row:-no row for $sha (a stamped pass writes none)}"
