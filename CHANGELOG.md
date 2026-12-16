@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Breaking
+
+- `ORCA_MIN` raised: update Orca to it (`install.sh --check` and the `/aw-coordinate` preflight warn below it). Before `/aw-coordinate` relays an interactive issue's worker question to you, it now sends that worker an `Asking the user` mail threaded to the question. That mail keeps the question open, so the worker no longer decides on its own while you are being asked. Orca versions older than `ORCA_MIN` lack this hold.
+
 ### Added
 
 - `next.sh` holds worker starts by a machine budget, so several `/aw-coordinate` sessions on one machine no longer pile up their workers and gates. A queued task starts only while the dispatched workers of every Orca Run on the machine are below `WF_MACHINE_MAX_WORKERS` (default `6`; a lead's helpers take no slot) and the 5-minute load average is not above `WF_LOAD_MAX` (default `auto`, 1.5 × CPUs; `0` turns either check off). A held task stays queued and `next.sh` prints `held: <reason>`; with no worker of the Run running, its end line names `next.sh start --wait <secs>` (run in the background) to wait for the budget; `--ignore-budget` skips it for one call. An unreadable worker list or load reading never holds a start (#228).

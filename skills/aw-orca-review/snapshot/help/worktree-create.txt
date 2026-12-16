@@ -8,18 +8,18 @@ Options:
   --help                 Show this help message
   --json                 Emit machine-readable JSON
   --pairing-code <code>  Run against a remote Orca server using an orca://pair?... code
-  --environment <selector> Run against a saved paired Orca server (id or name), or `local` for this machine's own Orca over ORCA_ENVIRONMENT/ORCA_PAIRING_CODE; terminal handles belong to the server that issued them
+  --environment <selector> Run against a saved paired Orca server (id or name), a WSL host it relays (the `relayed-wsl:` selector `orca host list --include-wsl` prints), or `local` for this machine's own Orca over ORCA_ENVIRONMENT/ORCA_PAIRING_CODE; terminal handles belong to the server that issued them
   --repo <selector>      Repo selector such as id:<id>, name:<name>, or path:<path>
-  --project
-  --host
-  --project-host-setup
+  --project <id-or-name> Create on a ready host setup of this project instead of naming --repo
+  --host <host>          Host for --project or --project-host-setup when it is set up on more than one host
+  --project-host-setup <id> Create on this project host setup (see orca project setups)
   --name <name>          Name for the new worktree or automation
   --agent <id>          Launch a known TUI agent in the first terminal
   --prompt <text>        Prompt text for agent-backed commands
   --model <id>          Provider model id for a new agent launch
   --effort <level>      Reasoning effort for the selected model
   --surface chat|terminal Start the agent as a chat or in a terminal, instead of your setting
-  --retry-launch
+  --retry-launch <operationId> Re-issue a lost agent launch with the operation ID from its error
   --retry-request <id>  Reissue an earlier request by its ID; replays its result instead of repeating it
   --base-branch <ref>    Base branch/ref to create the worktree from
   --branch <name>        Git branch name to use instead of the prefixed default
@@ -35,7 +35,7 @@ Options:
   --parent-worktree <selector> Parent selector such as identity:<identity>, active/current, id:<repo-id>::<path>, branch:<branch>, issue:<number>, path:<path>, folder:<id>, or worktree:<worktreeId>
   --parent-environment <environment> Environment holding --parent-worktree: local, or a saved environment id or name (default: the worktree's own)
   --no-parent            Force no parent lineage for unrelated work
-  --run-hooks
+  --run-hooks            Legacy alias for --setup run that also reveals the worktree
   --activate             Reveal the new worktree in the Orca app
 
 Notes:

@@ -62,7 +62,7 @@ Every spec comes from `<this skill's directory>/spec.sh <stage> <n> --ledger <ru
 
 The coordination rules' "Decisions and the user" (with `~/.claude/agent-workflow/reference/decisions.md`, which applies to you and to every worker). With Orca:
 
-- **Worker questions** arrive as `ask`s: answer them with `reply`; an interactive issue's you relay to the user at once.
+- **Worker questions** arrive as `ask`s: answer them with `reply`; an interactive issue's you relay to the user at once, first holding the ask open (Orca 1.4.311+): `send --to dispatch:<id> --thread-id <message_id> --subject "Asking the user" --body "<what you asked>"`.
 - **Sweep** at every Orca wake (`msgs.sh` prints `decide.sh status` under the messages). A status answer ending `(cut: …)` is shortened: read the comment on the issue (or run `decide.sh resume <n>`, which passes up to 20000 characters) before you resolve or quote it. The fresh worker after a `resolve` runs on the same worktree (`--worktree path:<wt>`).
 - **Digest**, not idle: end the turn and act on the next wakeup.
 
@@ -72,7 +72,7 @@ The guide's safety floor applies (section 0). A chat error, a usage limit, a fai
 
 - **Never wait or poll** (Orca V3): after starting or messaging workers, end your turn. Orca types "You have N orchestration messages" into this session when a worker reports, asks, or stops without `worker_done`, also mid-turn and after an Orca restart. A `check --wait` waiter or a polling script takes that mail and leaves Orca nothing to wake you with (`guard.sh` blocks `check --wait`). Only a session that gets no wake at all (a background job) polls: `next.sh watch --dispatch <id>…` as a background command (it takes no mail).
 - **Settle a worker with one call** after you read its `worker_done` (`msgs.sh`): `next.sh settle --dispatch <id> --port <p> --ledger <dir> [--run <run_id>]` (releases the worker and its port, starts the next queued Task; exit 2: no settlement proof yet, nothing released; exit 1 names the failed stage). Then end your turn.
-- **Read messages on a wake**: a message that arrives whole in the chat (Orca 1.4.248+, native chats) is acted on directly; a wake that names a `check` command is read by piping that command, with `--json`, into `<this skill's directory>/msgs.sh`, not plain `jq`; reading acknowledges the mail (no `--ack`). Act on `worker_done`, `question` (answer with `reply --id <message_id>`) and `escalation`. More work for a finished worker: the `next:` line under its `worker_done` (Orca's follow-up command; `reply` to a report is refused). Finished workers close themselves about 2 minutes after `worker_done` unless kept open. `next.sh start` skips an issue another Task of any Run of this repo already names (`--force` overrides).
+- **Read messages on a wake**: a message that arrives whole in the chat (Orca 1.4.248+, native chats) is acted on directly; a wake that names a `check` command is read by piping that command, with `--json`, into `<this skill's directory>/msgs.sh`, not plain `jq`; reading acknowledges the mail (no `--ack`). Act on `worker_done`, `question` (answer with `reply --id <message_id>`) and `escalation`. More work for a finished worker: the `next:` line under its `worker_done` (Orca's follow-up command; `reply` to a report is refused). `next.sh start` skips an issue another Task of any Run of this repo already names (`--force` overrides).
 
 ## 7. Progress and reporting
 
