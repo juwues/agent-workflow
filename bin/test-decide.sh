@@ -51,6 +51,14 @@ eq "heading glued to </details> blocked" "$(rc bash "$D" check "$T/glued.md")" 6
 printf '### a: one\nline\n<details><summary>Details</summary> p </details>\n\n### b: two\n<details><summary>Details</summary> q </details>\n' >"$T/spaced.md"
 eq "blank line after </details> passes" "$(rc bash "$D" check "$T/spaced.md")" 0
 
+# note: a file path posts the file's content (one marker), text posts the text
+rm -f "$T/posted"; printf 'From a file\n' >"$T/n1.md"; bash "$D" note 7 "$T/n1.md"
+eq "note from a file: marker once, then the content" "$(cat "$T/posted")" "$(printf '<!-- decision-note -->\nFrom a file')"
+rm -f "$T/posted"; bash "$D" note 7 "$T/ok.md"
+eq "note from a marked file: no second marker" "$(grep -c 'decision-note' "$T/posted")" 1
+rm -f "$T/posted"; bash "$D" note 7 "plain text"
+eq "note text unchanged" "$(cat "$T/posted")" "$(printf '<!-- decision-note -->\nplain text')"
+
 # log
 bash "$D" log 12 "Build started on feat/12-x"
 bash "$D" log 12 "verify green

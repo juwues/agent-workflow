@@ -28,7 +28,7 @@
 #   decide.sh followup <n> <m> [D<k>]     note that change request on #n became issue #m
 #                                  (answer/resolve/followup act on the newest decision unless D<k> is given: pass the
 #                                  id `status` printed, an older decision can be the one that was answered or challenged)
-#   decide.sh note    <n> <text>   any other agent comment a human reads (the closing summary): marked, so never read as the user's
+#   decide.sh note    <n> <text|file>   any other agent comment a human reads (the closing summary): marked, so never read as the user's
 #   decide.sh log     <n> <text>   agent-to-agent coordination (stage start, progress, PR link, fix round, resume text):
 #                                  appended to the issue's coordination log, never posted on the issue
 #   decide.sh log --path <n> | --rm <n> | --prune
@@ -298,8 +298,12 @@ case "$cmd" in
     log_tail
     ;;
   note)
-    [ $# -eq 2 ] || die "usage: note <issue> <text>"
-    tmp=$(mktemp); printf '<!-- decision-note -->\n%s\n' "$2" >"$tmp"; post "$1" "$tmp"; rm -f "$tmp"
+    [ $# -eq 2 ] || die "usage: note <issue> <text | file>"
+    tmp=$(mktemp)
+    if [ -f "$2" ]; then # a file path: its content, with the marker unless the file starts with one
+      { head -1 "$2" | grep -q '^<!-- decision-' || echo '<!-- decision-note -->'; cat "$2"; } >"$tmp"
+    else printf '<!-- decision-note -->\n%s\n' "$2" >"$tmp"; fi
+    post "$1" "$tmp"; rm -f "$tmp"
     ;;
   log)
     case "${1:-}" in
