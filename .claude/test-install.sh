@@ -7,7 +7,7 @@
 # Run: bash .claude/test-install.sh
 set -u
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROOT=$(cd "$DIR/.." && pwd)
+ROOT=$(cd "$DIR/.." && pwd -P)
 T=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$T"' EXIT
 unset WF_GLOBAL_SETTINGS AW_INSTALL_INTERACTIVE
 fail=0; n=0
