@@ -5,6 +5,10 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=testkit.sh
 . "$DIR/testkit.sh" # $T, isolation, pinned git (main, no background gc), gh stub, eq
 export RELEASE_POLL=0 RELEASE_CI_TIMEOUT=3
+# pinned commit dates: two repos with the same content then get the same shas, always (not only when the suite runs fast
+# enough to share a second), so a fixture keyed on a sha that outlives its repo (#241) fails here every time. Every commit and tag
+# now shares one date: nothing in release.sh or this suite may order by date.
+export GIT_AUTHOR_DATE="2026-01-01T00:00:00 +0000" GIT_COMMITTER_DATE="2026-01-01T00:00:00 +0000"
 mkdir -p "$T/released"
 
 # CI runs: $T/ci-<sha> or $T/ci holds the conclusion every run has (default success; "running": in progress; "none":
@@ -44,7 +48,7 @@ new_repo() { # new_repo <changelog text>: a fresh bare origin and a clone at $R/
     git remote add origin "$R/origin.git" && git push -q origin main) || exit 1
   if [ -n "${2:-}" ]; then git -C "$R/seed" tag -a "$2" -m "$2" && git -C "$R/seed" push -q origin --tags || exit 1; fi
   git clone -q "$R/origin.git" "$R/main" 2>/dev/null
-  rm -f "$T/ci" "$T"/ci-* "$T/released"/* "$T/notes.md" "$T/gh.log"
+  rm -f "$T/ci" "$T"/ci-* "$T"/runs-* "$T"/runsq-* "$T/released"/* "$T/notes.md" "$T/gh.log" # every sha-keyed fixture dies with its repo (#241)
 }
 rel() { (cd "$R/main" && bash "$DIR/release.sh" --date 2026-01-02 "$@" 2>&1); }
 refused() { rel --dry-run "$@" | grep '^release.sh: refused: ' | sed 's/^release.sh: refused: //'; } # always --dry-run: a probe that is not refused must not release

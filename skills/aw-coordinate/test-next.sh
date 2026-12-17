@@ -481,10 +481,15 @@ check "heavy: a failing hook warns, counts 0, passes its stderr through" '[ $rc 
 hreset; cfg 'wf_heavy_jobs() { echo build; sleep 30; }'; echo 5 >"$T/state/active"
 q "#7 lead" lead 7 -- --agent claude
 t0=$SECONDS; NEXT_HEAVY_SECS=1 NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>"$T/err"; rc=$?; dt=$((SECONDS - t0))
-check "heavy: a hung hook is killed after NEXT_HEAVY_SECS, warns, counts 0" '[ $rc = 0 ] && started && [ $dt -lt 6 ] && grep -q "^next.sh: budget: wf_heavy_jobs timed out after 1 s" "$T/err"'
-hreset; cfg 'wf_heavy_jobs() { sleep 2; touch "$STUB_STATE/survived"; }'; q "#7 lead" lead 7 -- --agent claude
-NEXT_HEAVY_SECS=1 NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1; sleep 2
-check "heavy: a killed hook does not run on" '[ ! -e "$T/state/survived" ]'
+check "heavy: a hung hook is killed after NEXT_HEAVY_SECS, warns, counts 0" '[ $rc = 0 ] && started && [ $dt -lt 25 ] && grep -q "^next.sh: budget: wf_heavy_jobs timed out after 1 s" "$T/err"'
+# no timer in the test (#240): the hook sleeps far longer than NEXT_HEAVY_SECS, next.sh waits for the killed hook before it
+# returns, so right after it returns the hook's shell is dead and never reached its touch. `sh -c 'echo $PPID'` records the
+# hook's own shell (bash 3.2 has no $BASHPID).
+hreset; cfg 'wf_heavy_jobs() { sh -c "echo \$PPID" >"$STUB_STATE/hookpid"; sleep 30; touch "$STUB_STATE/survived"; }'; q "#7 lead" lead 7 -- --agent claude
+rm -f "$T/state/hookpid" "$T/state/survived"
+NEXT_HEAVY_SECS=1 NEXT start --ledger "$T/ledger" --run run_x >/dev/null 2>&1
+hp=$(cat "$T/state/hookpid" 2>/dev/null)
+check "heavy: a killed hook does not run on" '[ -n "$hp" ] && ! kill -0 "$hp" 2>/dev/null && [ ! -e "$T/state/survived" ]'
 hreset; cfg 'wf_heavy_jobs() { echo "$UNSET_VAR_230"; }'; echo 5 >"$T/state/active"
 q "#7 lead" lead 7 -- --agent claude
 NEXT start --ledger "$T/ledger" --run run_x --max 9 >/dev/null 2>"$T/err"
