@@ -75,7 +75,9 @@ Overview: https://github.com/owner/repo/issues/607#issuecomment-1
 ```
 
 Line 1 is the question. Each question line names its options with 1 to 3 keywords in brackets (`today` is a tag and
-does not count). Without `Overview:` the overview sections go into the same file, below these lines. A question with
+does not count). Without `Overview:` the overview sections go into the same file, below these lines, each with its
+table and `★ Why <letter>:` line; with `Overview:` the file holds no sections (never both). The visible text stays under
+1500 characters (`decide.sh check`): fold the rest into `<details>` at once. A question with
 nothing to pick from uses `Open question: <what kind of answer>` instead of question lines. The posted comment:
 
 ````markdown
