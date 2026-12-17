@@ -6,7 +6,8 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$DIR/testkit.sh" # $T, isolation, pinned git (main, no background gc), gh stub, eq
 export RELEASE_POLL=0 RELEASE_CI_TIMEOUT=3
 # pinned commit dates: two repos with the same content then get the same shas, always (not only when the suite runs fast
-# enough to share a second), so a fixture keyed on a sha that outlives its repo (#241) fails here every time
+# enough to share a second), so a fixture keyed on a sha that outlives its repo (#241) fails here every time. Every commit and tag
+# now shares one date: nothing in release.sh or this suite may order by date.
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00 +0000" GIT_COMMITTER_DATE="2026-01-01T00:00:00 +0000"
 mkdir -p "$T/released"
 
