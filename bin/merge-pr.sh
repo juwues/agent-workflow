@@ -24,6 +24,7 @@
 #        trailing `🤖 Generated with` line; none yet: inserted before `## Review` (for any other heading), else before the
 #        attribution line, else appended. Reads the body fresh, refuses (nothing written, exit 1) when it changed before the
 #        write, and reads it back; a section helper never rewrites a body from an earlier read (two helpers once raced).
+#        Two line-leading `## <heading>` lines: refused, nothing written (review-check fails on two `## Review` too).
 #   merge-pr.sh prep <pr>
 #        refuse on a hold label, an open needs-decision, a sprint member (label `sprint`, a row of an open tracker's table that is not `dropped`) whose tracker the PR does not close (`PR closes sprint member #n but not its tracker #t`; a failed lookup refuses),
 #        no `Closes #<n>` (opt-out: `No-issue: <reason>` or `Part of #<n>`; the rule is lib.sh wf_pr_links_issue, guard.sh uses it too), a
@@ -216,6 +217,7 @@ review_check() { # review_check <body file> [route]
   if ! grep -q '^## Review[[:space:]]*$' "$body"; then
     echo "review: '## Review' section missing in the PR body"; return 1
   fi
+  [ "$(awk '/^(```|~~~)/ { f = !f } !f && /^## Review[[:space:]]*$/ { n++ } END { print n + 0 }' "$body")" -le 1 ] || problems="$problems\nreview: more than one '## Review' heading: only the first is read; delete the stale one (gh pr edit), keep the reviewed one"
   grep -Eq '^route: .*by: ' <<<"$sec" || problems="$problems\nreview: not reviewed yet (no 'by:' on the route line)"
   local open; open=$(printf '%s\n' "$sec" | grep -E '^- \[(medium|high|critical)\].*-> *open[[:space:]]*$' || true)
   [ -z "$open" ] || problems="$problems\nreview: open finding(s):\n$open"
@@ -758,12 +760,13 @@ section_write() { # section_write <pr> <heading> <file>: replace or insert one `
     { raw[NR] = $0; t = trim($0)
       if ($0 ~ /^(```|~~~)/) fence = !fence
       if (!fence) {
-        if (t == head) { if (!s) s = NR }
+        if (t == head) { if (!s) s = NR; else dup = 1 }
         else if (s && !e && ($0 ~ /^## / || index($0, "🤖 Generated with") == 1)) e = NR
         if (t == "## Review" && !rv) rv = NR
         if (index($0, "🤖 Generated with") == 1) att = NR
       } }
     END {
+      if (dup) { print "dup" > "/dev/stderr"; exit 3 }
       if (s && !e) e = NR + 1
       if (s) { at = s; resume = e } else { at = (rv ? rv : (att ? att : NR + 1)); resume = at }
       for (i = 1; i < at; i++) out(raw[i])
@@ -772,7 +775,9 @@ section_write() { # section_write <pr> <heading> <file>: replace or insert one `
       if (resume <= NR) out("")
       for (i = resume; i <= NR; i++) out(raw[i])
     }
-    function out(l) { print l }' "$b1" >"$out" || refuse "could not build the new body (nothing written)"
+    function out(l) { print l }' "$b1" >"$out" 2>/dev/null; st=$?
+  [ "$st" != 3 ] || refuse "PR #$pr has more than one '## $head' heading: delete the stale one with gh pr edit, then run section again (nothing written)"
+  [ "$st" = 0 ] || refuse "could not build the new body (nothing written)"
   # GitHub stores the body raw: a body without a trailing newline stays without one
   if [ -z "$(tail -c 1 "$b1")" ]; then :; else printf '%s' "$(cat "$out")" >"$out.t" && mv "$out.t" "$out"; fi
   for k in 'Closes #' 'No-issue:' 'Part of #' '🤖 Generated with'; do

@@ -56,6 +56,10 @@ has "names the race" "changed while section ran"
 eq "no edit made" "$(cat "$T/edits" 2>/dev/null | wc -l | tr -d ' ')" 0
 reset "## Summary\n"; echo CLOSED >"$T/pstate"
 eq "closed PR" "$(section Review "$T/review.md")" 1
+reset "## Summary\nA.\n\nCloses #70\n\n## Review\nroute: pending\n\n## Review\nroute: lead · by: opus\n\n$ATT"
+eq "two Review headings" "$(section Review "$T/review.md")" 1
+has "names the duplicate" "more than one '## Review' heading"
+eq "no edit on a duplicate" "$(cat "$T/edits" 2>/dev/null | wc -l | tr -d ' ')" 0
 reset "## Summary\n"; printf 'x\n' >"$T/bad.md"
 eq "file without its heading" "$(section Review "$T/bad.md")" 64
 
