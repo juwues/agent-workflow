@@ -44,5 +44,10 @@ printf '## Review\nroute: reviewer · store/tasks.ts\n' >"$T/b4"
 eq "reviewer route not yet reviewed" "$(rc "$T/b4" --route reviewer)" 1
 printf '## Review\nroute: reviewer · effort: high · by: opus\nlows: 0\n' >"$T/b5"
 eq "reviewer reviewed clean" "$(rc "$T/b5" --route reviewer)" 0
+printf '## Review\nroute: lead · by: opus\nlows: 0\n\n## Review\nroute: lead · by: opus\n- [medium] y (b.ts:2) -> open\n' >"$T/b6"
+eq "two Review headings" "$(rc "$T/b6")" 1
+n=$((n+1)); grep -q "more than one" "$T/out" || { fail=$((fail + 1)); echo "FAIL [dup msg] $(cat "$T/out")"; }
+printf '## Review\nroute: lead · by: opus\nlows: 0\n\n```\n## Review\n```\n' >"$T/b7"
+eq "fenced second Review ignored" "$(rc "$T/b7")" 0
 
 fx_done merge-pr

@@ -34,6 +34,7 @@
 #     machine listing or load reading is a warning on stderr, never a hold.
 #   --wait <secs> (start, settle): while held and no worker of this Run is running, poll every NEXT_POLL seconds (default 30)
 #     for that long; starts when the budget frees, else ends with the `held:` line. Run it in the background (foreground limit 2 min).
+#     With a worker of this Run running it returns at once (a stderr line says so): that worker's report wakes the coordinator.
 #   Heavy jobs (#230): a project (or the global settings file, for every repo of the machine) may define `wf_heavy_jobs`, which
 #     prints one line per heavy non-worker job running now (a native build, a booted simulator, a build daemon); each non-blank
 #     line takes one slot of WF_MACHINE_MAX_WORKERS beside the workers, and the held line names them. It runs once per call (and
@@ -382,6 +383,7 @@ fill() {
         sleep "${NEXT_POLL:-30}"; MACH_READ=0; HEAVY_READ=0; continue
       fi
       finish_starts; echo "held: $HOLD, $(wc -l <"$ledger/queue" | tr -d ' ') queued$([ "$launched" -gt 0 ] || echo ", none started")"
+      [ -z "$wait" ] || [ $((base + launched)) -eq 0 ] || echo "next.sh: --wait does not poll while $((base + launched)) worker(s) of this Run run: their report wakes you, then run start again (no wait loop of your own)" >&2
       [ $((base + launched)) -ne 0 ] || NOWAKE=$(printf '%q ' "$DIR/next.sh" start --wait 1800 --ledger "$(cd "$ledger" && pwd)" ${run:+--run "$run"})
       return 0
     fi

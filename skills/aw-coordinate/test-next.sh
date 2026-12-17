@@ -434,8 +434,8 @@ reset; cfg WF_LOAD_MAX=8; echo 9.5 >"$T/state/load5"; q "#7 lead" lead 7 -- --ag
 t0=$SECONDS; out=$(NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 2 2>&1); rc=$?; dt=$((SECONDS - t0))
 check "--wait: out of time ends with the held line, exit 0, task queued" '[ $rc = 0 ] && ! started && [ -s "$T/ledger/queue" ] && [ $dt -ge 2 ] && [ $dt -lt 10 ] && printf "%s" "$out" | grep -q "^held: load"'
 reset; cfg WF_MACHINE_MAX_WORKERS=6; echo 2 >"$T/state/active"; echo 4 >"$T/state/others"; q "#7 lead" lead 7 -- --agent claude
-t0=$SECONDS; NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 30 >/dev/null 2>&1; dt=$((SECONDS - t0))
-check "--wait: does not wait while a worker of this Run runs (its report wakes you)" '[ $dt -lt 5 ]'
+t0=$SECONDS; out=$(NEXT_POLL=1 NEXT start --ledger "$T/ledger" --run run_x --wait 30 2>&1); dt=$((SECONDS - t0))
+check "--wait: does not wait while a worker of this Run runs (its report wakes you)" '[ $dt -lt 5 ] && printf "%s" "$out" | grep -q "^next.sh: --wait does not poll while 2 worker(s)"'
 NEXT start --ledger "$T/ledger" --wait abc >/dev/null 2>&1; rc=$?; check "--wait needs whole seconds (64)" '[ $rc = 64 ]'
 
 # #230: heavy non-worker jobs (wf_heavy_jobs) take machine slots; the hook prints one line per job and logs each run to heavy_runs

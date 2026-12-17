@@ -7,6 +7,11 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Fixed
+
+- `merge-pr.sh section` refuses a body with two `## <heading>` lines instead of replacing only the first, and `merge-pr.sh review-check` (so `prep`) names a second `## Review` heading: a stale placeholder above the real section no longer hides it.
+- `next.sh start --wait` says on stderr when it does not poll because a worker of the Run is running (that worker's report wakes the coordinator), so no coordinator writes its own retry loop.
+
 ## [2.13.0] - 2026-12-17
 
 ### Added
