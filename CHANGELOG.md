@@ -7,6 +7,10 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 ## [Unreleased]
 
+### Added
+
+- `git config agent-workflow.ledgerDir <absolute path>` makes `ledger.sh` keep the friction ledgers and the retro history in that directory, so several clones of a repo (cloud sessions) share one store. Unset, nothing changes.
+
 ### Fixed
 
 - `merge-pr.sh section` refuses a body with two `## <heading>` lines instead of replacing only the first, and `merge-pr.sh review-check` (so `prep`) names a second `## Review` heading: a stale placeholder above the real section no longer hides it.

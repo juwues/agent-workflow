@@ -15,6 +15,8 @@
 #
 # Default FILE: <git common dir>/agent-ledgers/<branch>-<session>.md (outside the work tree, survives worktree
 # removal, visible to every worktree of the repo). Orchestrated workers get an explicit -f from their spec.
+# `git config agent-workflow.ledgerDir <absolute path>` puts the ledgers and the retro history there instead: one store
+# for several clones of a repo (cloud sessions, each with its own clone).
 set -uo pipefail
 
 KINDS='rediscovery         worked out something that should have been written down
@@ -32,7 +34,13 @@ win                 something that saved real time and must survive a cleanup'
 die() { echo "ledger.sh: $*" >&2; exit 64; }
 
 base_dir() {
-  local common
+  local common shared
+  shared=$(git config --get agent-workflow.ledgerDir 2>/dev/null)
+  case "$shared" in
+    '') ;;
+    /*) printf '%s' "${shared%/}"; return ;;
+    *) echo "ledger.sh: ignoring agent-workflow.ledgerDir '$shared': not an absolute path" >&2 ;;
+  esac
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="${TMPDIR:-/tmp}"
   printf '%s/agent-ledgers' "$common"
 }
@@ -141,5 +149,5 @@ case "$cmd" in
   deep-done)
     mkdir -p "$(base_dir)" && printf '%s %s deep\n' "$(date +%F)" "$(date +%s)" >>"$(base_dir)/retro-history"
     echo "deep retro recorded: the next one is due in 7 days or after 10 retros" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 64 ;;
 esac

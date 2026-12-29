@@ -59,4 +59,19 @@ printf '2026-01-01 %s deep\n2026-01-02 %s retro\n2026-01-02 %s deep-start\n' "$o
 bash "$L" due "$T/none" | grep -q '^deep retro due'; ok "a claim older than 24 hours lapses" "$?" 0
 rm -f "$H"; bash "$L" deep-done >/dev/null; ok "deep-done without a history file" "$(grep -c ' deep$' "$H")" 1
 
+# agent-workflow.ledgerDir: two clones share one store
+S="$T/shared store"
+for c in one two; do
+  git init -q "$T/$c"; git -C "$T/$c" config agent-workflow.ledgerDir "$S/"
+  (cd "$T/$c" && CLAUDE_CODE_SESSION_ID="$c-session" bash "$L" add rediscovery 3 x "from $c")
+done
+ok "ledgerDir: one file per clone's session in the shared dir" "$(find "$S" -name '*.md' | grep -c .)" 2
+ok "ledgerDir: nothing in the clone's own dir" "$([ -e "$T/one/.git/agent-ledgers" ] && echo y || echo n)" n
+out=$(cd "$T/one" && bash "$L" due); ok "ledgerDir: due adds up both clones" "$out" "retro due: 2 entries, 6 min, 0 escaped or wrong-instruction"
+(cd "$T/one" && bash "$L" close >/dev/null && bash "$L" deep-done >/dev/null)
+ok "ledgerDir: the other clone sees the closed retro" "$(cd "$T/two" && bash "$L" due | grep -c '^retro skipped: 0 entries')" 1
+ok "ledgerDir: history is shared" "$(awk '{print $3}' "$S/retro-history" | paste -sd' ' -)" "retro deep"
+git -C "$T/one" config agent-workflow.ledgerDir rel/dir
+ok "ledgerDir: a relative path is ignored" "$(cd "$T/one" && bash "$L" dir 2>/dev/null)" "$(cd "$T/one" && git rev-parse --path-format=absolute --git-common-dir)/agent-ledgers"
+
 exit $fail
