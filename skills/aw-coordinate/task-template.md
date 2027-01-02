@@ -86,7 +86,7 @@ Change, in order (skip a step whose result already exists: the issue is `ready` 
 5. {{LEAD_DONE}}
 <!-- /part -->
 <!-- part:subagents -->
-Subagents: stuck on a root cause for more than 15 minutes, at most one `Agent` call with `model: {{MODEL_STRONG}}` on that question (say so in the PR); mechanical sweeps (`rg` audits, copy or i18n sweeps, PR-body checks) may use `Agent` with `model: {{MODEL_FAST}}`. Design gate (profile "Design quality"): a UI PR gets the result of the profile's gate for its tier (`/aw-build` step 5: "gate (light)" for a state, style or content change of an existing component, else "gate"; the profile's slot decides, you name no other tool) in the body as `Design gate: <full|light> · <why> · <result>` BEFORE `gh pr create`; if the full gate is an isolated sub-agent you cannot spawn, run it inline and say so in the body (the profile allows it; skipping it costs a review finding and a fix round). A flake or red-main fix states the result of the profile's repeat-run command (10 runs, 30 for a flake proof) in the body (profile "Orchestration").
+Subagents: stuck on a root cause for more than 15 minutes, at most one `Agent` call with `model: {{MODEL_STRONG}}` on that question (say so in the PR); mechanical sweeps (`rg` audits, copy or i18n sweeps, PR-body checks) may use `Agent` with `model: {{MODEL_FAST}}`. Design gate (profile "Design quality"): a UI PR gets the profile's gate for its tier (`/aw-build` step 5: "gate (light)" or "gate"; you name no other tool) in the body as `Design gate: <full|light> · <why> · <result>` BEFORE `gh pr create`; a full gate whose sub-agent you cannot spawn runs inline, and the body says so. A flake or red-main fix states the result of the profile's repeat-run command (10 runs, 30 for a flake proof) in the body (profile "Orchestration").
 <!-- /part -->
 Ownership: issue body, comments and labels; worktree {{BRANCH}} only.
 Observable acceptance: PR URL with `Closes #{{N}}`, checks green per the profile (a result on the pushed head, not pending: READY waits for it, and so does the reviewer; a new concurrency or fixture test fails on Linux first), a Keep-a-Changelog repo's user-visible change with its `## [Unreleased]` line, `## Review` in the format above.
@@ -113,7 +113,7 @@ Observable acceptance: PR URL {{BRANCH}} → default branch with `Closes` for ev
 <!-- /stage -->
 <!-- stage:design -->
 Target: issue #{{N}} (`needs-design`), one Design round.
-Change: in this worktree, {{BRANCH_STEP}}; run `/aw-ui-design {{N}}` autonomously, one round, then park on the round's decision request.
+Change: in this worktree, {{BRANCH_STEP}}; run `/aw-ui-design {{N}}` autonomously, one round, then park on its decision request; no question for the user: go through the handover.
 Preview: your dev server dies with you, so the coordinator serves this worktree on preview port {{PROTO_PORT}} until the issue leaves Design. After the push, `proto-serve.sh hosted <branch>` gives the hosted preview: its URL is the `Preview:` link and `Local: http://localhost:{{PROTO_PORT}}/…` (same route and variant) the fallback line under it; exit 2 = none, then `Preview:` is the local link. Your own dev server keeps PORT. `none` = no preview port was free: link your own port and say so in your `PARKED` body.
 Ownership: issue body, comments and labels; proto branch {{BRANCH}} only.
 Observable acceptance: round screenshots on the issue and a decision request (`needs-decision`), or the `## UX decision` in the body and the label moved.

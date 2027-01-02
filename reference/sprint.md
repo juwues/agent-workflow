@@ -28,7 +28,7 @@ A `needs-design` issue runs Design as usual and joins the sprint once its UX dec
 
 ## Sprint build
 
-What a `spec.sh sprint` worker, or `/aw-build <n>` told "als Sprint", does instead of `/aw-build`'s branch base, step 5 and steps 7.2, 7.3 and 7.5 (7.4 stays: PR link logged, status In review):
+What a `spec.sh sprint` worker, or `/aw-build <n>` told "als Sprint", does instead of `/aw-build`'s branch base, step 5 (its Look comment included) and steps 7.2, 7.3 and 7.5 (7.4 stays: PR link logged, status In review):
 
 - **Branch**: the profile's name, `-<k>` appended from the second iteration on. Before the first commit: `git fetch origin` and `git reset --keep origin/<ib>` (a fresh worktree starts on the default branch). Before the first push (7.2): `git fetch` and `git rebase origin/<ib>`; after it (a retry or a continued PR), `git merge origin/<ib>`. Never the default branch. A PR of the issue already merged into `<ib>` and its branch are an earlier iteration, not work in progress.
 - **Verify**: the profile's light checks; where the profile lists the design-quality gate among them (rendered scan, design review or critique), it runs per sprint build. Each AC still gets evidence (a check, a test, a manual run) or goes under "Deferred to hardening".
