@@ -21,7 +21,7 @@ setup; what a board client may rely on is the [board client contract](contract.m
 
 <a id="lanes"></a>**Lanes** are labels that say where an issue waits: `needs-design` → `needs-spec` → `ready`. Hold labels (e.g. `on-hold-after-spec`) stop the pipeline after a stage; `on-hold` stops every stage start and the merge. A lane names the **next step**; the **phase** says whether work on it has started. <a id="phases"></a>Clients such as [Tandem](https://github.com/juwues/tandem) group issues by phase: the table of phases, and how GitHub's native issue status and the `phase:*` labels carry them, moved to the board client contract, [docs/contract.md "Phases and statuses"](contract.md#phases).
 
-`ux-impact` marks an issue whose result the user should look at after Done (set in Design's handover and by Build for UI changes); its **Look comment** says where.
+`ux-impact` marks an issue whose result the user should look at (set in Design's handover and by Build for UI changes); its **Look comment** says where.
 
 ## Terms
 
@@ -43,7 +43,7 @@ setup; what a board client may rely on is the [board client contract](contract.m
 | Profile | The project's tracked file with the facts these skills leave open (`.claude/issue-workflow.md`), written by `/aw-setup`. |
 | Ledger | One line per friction, written the moment it happens (`aw-retro/ledger.sh`, global CLAUDE.md); outside the work tree, archived by the retro (`ledger.sh close`). |
 | Retro | `/aw-retro` at the end of a run or session: ledgers → causes → the cheapest fix, no prose rule for a cause seen once. The deep retro (every 7 days or 10 retros) reads the whole watch list, decides recurring causes and runs the convergence pass. |
-| One-way / two-way decision | One-way: costly to undo or the user's call by definition (Design round, held merge, the profile's "Decisions" list); only these reach the user. Two-way: everything else; the agent decides, records it and continues. |
+| One-way / two-way decision | One-way: costly to undo or the user's call by definition (a Design question of taste or flow, held merge, the profile's "Decisions" list); only these reach the user. Two-way: everything else; the agent decides, records it and continues. |
 | Coordination log | Per-issue Markdown file for agent-to-agent progress (stage starts, milestones, PR link, fix rounds, resume text): `decide.sh log`, at `~/.claude/issue-logs/<owner>/<repo>/<n>.md`, outside the work tree; deleted by `merge-pr.sh after`. The issue thread keeps only what the user reads. Path and line format: [docs/contract.md](contract.md#coordination-log). |
 | Look comment | Build's marked comment (`<!-- decision-note look -->`) on a `ux-impact` issue: preview URL seeded to show the change, `Path:` for production, final screenshots, what to check. |
 | <a id="comment-markers"></a>Comment markers | Every agent comment starts with `<!-- decision-<kind> … -->` so it never reads as the user's; a comment without a marker is the user's. The kinds, and which decision a reply belongs to, moved to the board client contract: [docs/contract.md "Comment markers"](contract.md#comment-markers). |

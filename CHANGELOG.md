@@ -11,6 +11,12 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 - `git config agent-workflow.ledgerDir <absolute path>` makes `ledger.sh` keep the friction ledgers and the retro history in that directory, so several clones of a repo (cloud sessions) share one store. Unset, nothing changes.
 
+### Changed
+
+- `/aw-ui-design` asks the user only what is theirs: a new look or animation, a new or changed flow, an automatic change, a changed meaning or scope, a close call. A question with one clear winner that is cheap to change later is decided by the agent (`agent-decided`), and a round with no question left goes straight to the handover.
+- `/aw-ui-design` walks 3-5 scenarios from the product docs' journeys in the brief, and the review pass runs on the rendered options before the user sees them instead of on the chosen one afterwards.
+- `/aw-build` posts the Look comment as soon as the change renders, before the checks and the PR, and does not wait for an answer. A correction on the issue joins the same build; a second Look comes only when a later fix visibly changed the result.
+
 ### Fixed
 
 - `merge-pr.sh section` refuses a body with two `## <heading>` lines instead of replacing only the first, and `merge-pr.sh review-check` (so `prep`) names a second `## Review` heading: a stale placeholder above the real section no longer hides it.
