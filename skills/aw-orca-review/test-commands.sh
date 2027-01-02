@@ -3,7 +3,9 @@
 # Run: bash skills/aw-orca-review/test-commands.sh
 set -u
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+# one level down: touchpoints.sh scans the .claude of every sibling of the copy's root, which must not be the shared temp dir
+T=$TMP/repo; mkdir "$T"
 export WF_GLOBAL_SETTINGS="$T/no-global-settings.sh" # never the real ~/.claude settings
 mkdir -p "$T/bin" "$T/home" "$T/skills/aw-orca-review" "$T/skills/other" "$T/snap/help" "$T/updates"
 cp "$DIR/touchpoints.sh" "$DIR/prepare.sh" "$DIR/snapshot.sh" "$DIR/lib.sh" "$T/skills/aw-orca-review/"
