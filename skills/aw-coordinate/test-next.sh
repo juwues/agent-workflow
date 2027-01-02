@@ -52,6 +52,8 @@ case "$2" in
     if [ -f "$S/fail_create" ]; then echo "create boom" >&2; exit 1; fi
     echo '{"ok":true,"result":{"task":{"id":"task_0123456789ab"}}}' ;;
   worker-start)
+    if [ -f "$S/fail_silent" ]; then exit 1; fi
+    if [ -f "$S/fail_restarting" ]; then echo '{"ok":false,"error":{"code":"runtime_unavailable"}}'; exit 1; fi
     if [ -f "$S/fail_start" ]; then echo "boom" >&2; echo '{"ok":false,"failedStage":"launch"}'; exit 1; fi
     echo '{"ok":true,"result":{"dispatchId":"ctx_beef00112233"}}' ;;
   *) exit 1 ;;
@@ -76,7 +78,7 @@ echo 'WF_PORTS=39201-39202' >.claude/issue-workflow.sh
 
 fail=0; n=0
 check() { n=$((n + 1)); if eval "$2"; then :; else fail=$((fail + 1)); echo "FAIL [$1]"; fi; }
-reset() { : >"$T/state/calls"; rm -f "$T/state/heavy" "$T/state/heavy_runs" "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign" "$T/state/others" "$T/state/bound" "$T/state/paged" "$T/state/fail_machine" "$T/state/load5" "$T/state/uptime_linux" "$T/state/uptime_broken" "$T/state/ncpu" "$T/state/runlist_calls"; echo 'WF_PORTS=39201-39202' >"$T/repo/.claude/issue-workflow.sh"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
+reset() { : >"$T/state/calls"; rm -f "$T/state/fail_restarting" "$T/state/fail_silent" "$T/state/heavy" "$T/state/heavy_runs" "$T/state/fail_start" "$T/state/fail_create" "$T/state/tasks" "$T/state/helpers" "$T/state/foreign" "$T/state/others" "$T/state/bound" "$T/state/paged" "$T/state/fail_machine" "$T/state/load5" "$T/state/uptime_linux" "$T/state/uptime_broken" "$T/state/ncpu" "$T/state/runlist_calls"; echo 'WF_PORTS=39201-39202' >"$T/repo/.claude/issue-workflow.sh"; echo completed >"$T/state/dispatch_status"; echo 0 >"$T/state/active"; rm -rf "$T/ledger"; mkdir -p "$T/ledger"; }
 NEXT() { bash "$DIR/next.sh" "$@"; }
 q() { NEXT queue --ledger "$T/ledger" "$@" >/dev/null; }
 
@@ -108,6 +110,21 @@ check "failed start: names the stage" 'grep -q "stage start failed" "$T/err" && 
 check "failed start: end-turn line still printed" 'printf "%s" "$out" | grep -q "^next: end your turn"'
 check "failed start: recorded" 'grep -q "#8 lead" "$T/ledger/failed-starts"'
 check "failed start: parallel launch, every launched start attempted and parked, none left queued" '[ "$(grep -c "^orchestration worker-start" "$T/state/calls")" = 2 ] && grep -q "#8 lead" "$T/ledger/failed-starts" && grep -q "#9 lead" "$T/ledger/failed-starts" && [ ! -s "$T/ledger/queue" ]'
+
+# one start each (the stub's task id is fixed, so two starts would share an output file): a failedStage, or no output at all
+for how in fail_start fail_silent; do
+  reset
+  q "#8 lead" lead 8 -- --agent claude
+  touch "$T/state/$how"
+  NEXT settle --dispatch ctx_aaa111 --ledger "$T/ledger" >/dev/null 2>"$T/err"
+  check "$how: no blind rerun" 'grep -q "do not rerun blindly" "$T/err"'
+done
+# failed start without a failedStage (Orca restarting): the CLI's next step holds, not "never rerun"
+reset
+q "#8 lead" lead 8 -- --agent claude
+touch "$T/state/fail_restarting"
+NEXT settle --dispatch ctx_aaa111 --ledger "$T/ledger" >/dev/null 2>"$T/err"; rc=$?
+check "start fails without a failedStage: exit 1, points to the CLI's next step" '[ $rc = 1 ] && grep -q "no failedStage" "$T/err" && ! grep -q "rerun blindly" "$T/err"'
 
 # failed task-create: recorded in failed-starts, port released, next task untouched, end-turn line printed
 reset

@@ -29,8 +29,9 @@ case "${1:-}" in
     helpclass() { # helpclass <expected usage> <orca args…>: prints ok | unknown | broken
       local want=$1 out; shift
       out=$(orca "$@" --help 2>&1)
-      if printf '%s\n' "$out" | head -3 | grep -q "^Usage: $want"; then echo ok
-      elif printf '%s\n' "$out" | grep -q '^Unknown command'; then echo unknown
+      # No `printf | grep -q`: on a long help grep leaves the pipe early and pipefail turns the match into a failure.
+      if [[ $'\n'$(head -3 <<<"$out") == *$'\n'"Usage: $want"* ]]; then echo ok
+      elif grep -q '^Unknown command' <<<"$out"; then echo unknown
       else echo broken; fi
     }
     list="" broken=""

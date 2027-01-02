@@ -351,7 +351,7 @@ dup_task() { # dup_task <issue> [<repo>]: sets DUPINFO to id and status of a non
 # and flush_starts collects them (orchestration guide, references/parallel-start.md). Spec, port and task-create stay serial.
 SP=(); ST_TITLE=(); ST_TID=(); ST_PORT=(); ST_SF=(); ST_OUT=(); ST_ERR=(); STARTFAIL=""
 flush_starts() {
-  local i n=${#SP[@]} rc did
+  local i n=${#SP[@]} rc did again
   [ "$n" -gt 0 ] || return 0
   local -a sp=("${SP[@]}") ti=("${ST_TITLE[@]}") td=("${ST_TID[@]}") po=("${ST_PORT[@]}") sf=("${ST_SF[@]}") ou=("${ST_OUT[@]}") er=("${ST_ERR[@]}")
   SP=(); ST_TITLE=(); ST_TID=(); ST_PORT=(); ST_SF=(); ST_OUT=(); ST_ERR=() # cleared first: fail calls flush_starts again
@@ -359,7 +359,10 @@ flush_starts() {
     rc=0; wait "${sp[i]}" || rc=$?
     if [ $rc != 0 ]; then
       park_failed "${ti[i]}" "start task=${td[i]}"
-      [ -n "$STARTFAIL" ] || STARTFAIL="'${ti[i]}' task ${td[i]} not started (task stays created, port ${po[i]:-none} stays reserved until you checked worker-list; do not rerun blindly): $(head -c 400 "${er[i]}" "${ou[i]}" | tr '\n' ' ')"
+      # guide (Orca 1.4.315): only a failure with a `failedStage` may have left state behind; without one the CLI's next step holds (no output proves nothing)
+      again="do not rerun blindly"
+      [ ! -s "${er[i]}" ] && [ ! -s "${ou[i]}" ] || grep -q failedStage "${er[i]}" "${ou[i]}" || again="no failedStage: do only what the output says; a rerun it asks for is worker-start --task ${td[i]}, not next.sh queue"
+      [ -n "$STARTFAIL" ] || STARTFAIL="'${ti[i]}' task ${td[i]} not started (task stays created, port ${po[i]:-none} stays reserved until you checked worker-list; $again): $(head -c 400 "${er[i]}" "${ou[i]}" | tr '\n' ' ')"
       echo "next.sh: stage start failed: '${ti[i]}' task ${td[i]}" >&2
       continue
     fi

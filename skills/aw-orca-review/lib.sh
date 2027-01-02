@@ -20,4 +20,4 @@ help_name() { printf '%s' "$1" | sed 's/^orca //; s/ /-/g'; }
 # has_content <file>: the fetched file holds something other than whitespace (an exit-0 fetch that printed nothing is a failed fetch).
 has_content() { grep -q '[^[:space:]]' "$1" 2>/dev/null; }
 # has_usage <file> <cmd>: a `Usage: <cmd>` line in the first 3 lines of the saved `--help` (the exit code of --help is not part of it).
-has_usage() { head -3 "$1" 2>/dev/null | grep -q "^Usage: $2"; }
+has_usage() { [[ $'\n'$(head -3 "$1" 2>/dev/null) == *$'\n'"Usage: $2"* ]]; } # no pipe into grep -q: see touchpoints.sh

@@ -62,7 +62,7 @@ Every spec comes from `<this skill's directory>/spec.sh <stage> <n> --ledger <ru
 
 The coordination rules' "Decisions and the user" (with `~/.claude/agent-workflow/reference/decisions.md`, which applies to you and to every worker). With Orca:
 
-- **Worker questions** arrive as `ask`s: answer them with `reply`; an interactive issue's you relay to the user at once, first holding the ask open (Orca 1.4.311+): `send --to dispatch:<id> --thread-id <message_id> --subject "Asking the user" --body "<what you asked>"`.
+- **Worker questions** arrive as `ask`s: answer them with `reply`; an interactive issue's you relay to the user at once, first holding the ask open (Orca 1.4.311+): `send --to dispatch:<id> --thread-id <message_id> --subject 'Asking the user' --body '<what you asked>'`.
 - **Sweep** at every Orca wake (`msgs.sh` prints `decide.sh status` under the messages). A status answer ending `(cut: …)` is shortened: read the comment on the issue (or run `decide.sh resume <n>`, which passes up to 20000 characters) before you resolve or quote it. The fresh worker after a `resolve` runs on the same worktree (`--worktree path:<wt>`).
 - **Digest**, not idle: end the turn and act on the next wakeup.
 

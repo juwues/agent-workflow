@@ -23,6 +23,7 @@ case "$cmd" in
     printf 'orca\n\nUsage: orca %s [options]\n' "$cmd"; [ -z "${STUB_RC1:-}" ] || exit 1 ;;
   *) printf 'Unknown command: %s\n\norca\n\nUsage: orca <command> [options]\n' "$cmd" ;;
 esac
+[ -z "${STUB_BIG:-}" ] || awk 'BEGIN { for (i = 0; i < 4000; i++) print "  option text that makes the help longer than a pipe buffer" }'
 EOF2
 printf '#!/usr/bin/env bash\nexit 1\n' >"$T/bin/gh"
 chmod +x "$T/bin/orca" "$T/bin/gh"
@@ -44,6 +45,11 @@ out=$(bash "$S/touchpoints.sh" commands 2>"$T/err"); rc=$?
 check "healthy: exit 0" '[ $rc = 0 ]'
 check "healthy: exactly the real commands" '[ "$out" = "$(printf "orca orchestration\norca orchestration check\norca orchestration send\norca skills get\norca worktree show")" ]'
 check "healthy: nothing on stderr" '[ ! -s "$T/err" ]'
+
+# --- a help longer than a pipe buffer (Orca 1.4.316: 30 KB for an unknown command) is classified like a short one: under
+# pipefail, `printf | grep -q` fails on a match when grep leaves the pipe early, and read as "Orca not ready"
+bout=$(STUB_BIG=1 bash "$S/touchpoints.sh" commands 2>"$T/err"); rc=$?
+check "long help: exit 0, same list, nothing on stderr" '[ $rc = 0 ] && [ "$bout" = "$out" ] && [ ! -s "$T/err" ]'
 
 # --- called through a symlinked skill dir (~/.claude/skills/<skill> -> the checkout, as install.sh links it and a
 # session runs it): the same list, never an empty scan reported as "all unchanged"

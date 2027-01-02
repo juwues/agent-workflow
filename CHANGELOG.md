@@ -15,6 +15,9 @@ under **Breaking**, first in its release: `install.sh --update` prints those ent
 
 - `merge-pr.sh section` refuses a body with two `## <heading>` lines instead of replacing only the first, and `merge-pr.sh review-check` (so `prep`) names a second `## Review` heading: a stale placeholder above the real section no longer hides it.
 - `next.sh start --wait` says on stderr when it does not poll because a worker of the Run is running (that worker's report wakes the coordinator), so no coordinator writes its own retry loop.
+- `/aw-orca-review` no longer stops with "Orca not ready?" on Orca versions whose `--help` is long. It also stops cleanly where Orca is not installed (a cloud session), updates the checkouts it scans first, and keeps the paths that run without Orca.
+- The message templates for workers and the coordinator single-quote `--subject` and `--body`, so the shell no longer runs backticks inside a report.
+- `next.sh` says "do not rerun blindly" only when a failed worker start names a `failedStage`; otherwise (Orca is restarting) it says to follow the CLI's next step.
 
 ## [2.13.0] - 2026-12-17
 
